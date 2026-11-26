@@ -1,0 +1,7 @@
+mlx-whisper
+numpy
+anthropic
+certifi
+ollama
+boto3
+tkinterdnd2

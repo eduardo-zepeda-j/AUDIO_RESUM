@@ -1,0 +1,58 @@
+# ── Secretos y credenciales (nunca al repositorio) ──────────────────────────
+# Las API keys se guardan en el Llavero de macOS; esto es por si acaso.
+.aws_config.json
+api_keys.json
+providers.json
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials*
+secrets*
+
+# ── Herramientas de agentes / IA ────────────────────────────────────────────
+.claude/
+.agents/
+.opencode/
+.cursor/
+.mcp.json
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+
+# ── Datos del usuario (transcripciones, audios, resultados) ────────────────
+audio_resum.db
+audio_resum.db-*
+*.db
+*.sqlite
+claude_logs/
+.waveform_cache/
+*.mp3
+*.wav
+*.m4a
+*.ogg
+*.flac
+*.aac
+*.wma
+*.webm
+*.mp4
+*.mov
+
+# ── Respaldos locales ───────────────────────────────────────────────────────
+_respaldo*/
+
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# ── Sistema / editores ──────────────────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+*.swp
