@@ -136,7 +136,7 @@ AUDIO_RESUM/
 │   └── llm/llm_service.py          # Clasificación con LLM (Ollama/Cloud API + fallback heurístico)
 ├── EARS_Principle_Spec.md          # Este documento
 ├── test_pipeline.py                # Tests unitarios
-└── requirements_packages.txt       # Dependencias
+└── requirements.txt                # Dependencias
 ```
 
 ---

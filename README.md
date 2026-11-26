@@ -31,7 +31,7 @@ escuchando la forma de onda.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements_packages.txt
+pip install -r requirements.txt
 python3 gui.py
 ```
 
@@ -84,3 +84,14 @@ services/whisper/               Transcripción (MLX Whisper)
 services/llm/llm_service.py     Clasificación y edición con IA
 services/llm/api_providers.py   Llamadas a Claude (SDK oficial), OpenAI y Gemini
 ```
+
+## Seguridad
+
+Para reportar una vulnerabilidad, consulta [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+Copyright 2026 Eduardo Zepeda. Distribuido bajo la [Licencia Apache 2.0](LICENSE):
+puedes usar, modificar y distribuir este proyecto libremente, también con fines
+comerciales, siempre que conserves el aviso de autoría del archivo [NOTICE](NOTICE)
+e indiques los cambios que hiciste.
