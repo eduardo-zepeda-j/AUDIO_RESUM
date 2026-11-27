@@ -23,19 +23,14 @@ from bisect import bisect_right
 
 import numpy as np
 
+from ui import Card, Pill
+
 ENV_RATE = 100          # valores de envolvente por segundo
 DECODE_RATE = 8000
 PLAY_LATENCY = 0.12     # arranque aproximado de ffplay
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".waveform_cache")
 
-CLASS_COLORS = {
-    "RELEVANT":   "#22C55E",
-    "REDUNDANT":  "#EF4444",
-    "CONTEXTUAL": "#EAB308",
-    "PENDING":    "#3B82F6",
-    None:         "#3B82F6",
-}
-CUT_COLOR = "#475569"
+# Los colores vienen del tema (theme.py): CLS_*, CUT_WAVE, WAVE_SEL, PLAYHEAD…
 
 
 def _which(name):
@@ -197,45 +192,46 @@ class WaveformPanel(tk.Frame):
     def _build(self):
         t, F = self.t, self.F
         head = tk.Frame(self, bg=t["BG"])
-        head.pack(fill="x", pady=(0, 5))
-        tk.Label(head, text="AUDIO", font=F(7, "bold"), fg=t["TEXT3"], bg=t["BG"]).pack(side="left")
-        self.title_lbl = tk.Label(head, text="", font=F(8), fg=t["TEXT2"], bg=t["BG"])
+        head.pack(fill="x", pady=(0, 6))
+        tk.Label(head, text="Audio", font=F(8, "bold"), fg=t["TEXT2"], bg=t["BG"]).pack(side="left")
+        self.title_lbl = tk.Label(head, text="", font=F(8), fg=t["TEXT3"], bg=t["BG"])
         self.title_lbl.pack(side="left", padx=(8, 0))
         # Leyenda
         leg = tk.Frame(head, bg=t["BG"])
         leg.pack(side="right")
-        for txt, col in (("Relevante", CLASS_COLORS["RELEVANT"]),
-                         ("Contextual", CLASS_COLORS["CONTEXTUAL"]),
-                         ("Redundante", CLASS_COLORS["REDUNDANT"]),
-                         ("★ Impacto", "#FBBF24"), ("✕ Prescindible", "#F87171"),
-                         ("Corte", CUT_COLOR)):
-            tk.Label(leg, text="■", font=F(8), fg=col, bg=t["BG"]).pack(side="left", padx=(8, 1))
+        for txt, col in (("Relevante", t["CLS_RELEVANT"]),
+                         ("Contextual", t["CLS_CONTEXTUAL"]),
+                         ("Redundante", t["CLS_REDUNDANT"]),
+                         ("★ Impacto", t["GOLD_BAND"]), ("✕ Prescindible", t["SKIP_BAND"]),
+                         ("Corte", t["CUT_WAVE"])):
+            tk.Label(leg, text="●", font=F(8), fg=col, bg=t["BG"]).pack(side="left", padx=(10, 2))
             tk.Label(leg, text=txt, font=F(7), fg=t["TEXT3"], bg=t["BG"]).pack(side="left")
 
-        box = tk.Frame(self, bg=t["PANEL"], highlightthickness=1,
-                       highlightbackground=t["BORDER"])
-        box.pack(fill="x")
+        # Tarjeta redondeada que contiene la onda y la vista general
+        card = Card(self, fill=t["PANEL"], outer=t["BG"], radius=18, padx=14, pady=12)
+        card.pack(fill="x")
+        box = card.body
         self.cv = tk.Canvas(box, height=self.H, bg=t["PANEL"], highlightthickness=0,
                             cursor="crosshair")
         self.cv.pack(fill="x")
-        self.ov = tk.Canvas(box, height=self.OV_H, bg=t["PANEL2"], highlightthickness=0,
+        self.ov = tk.Canvas(box, height=self.OV_H, bg=t["PANEL"], highlightthickness=0,
                             cursor="hand2")
-        self.ov.pack(fill="x")
+        self.ov.pack(fill="x", pady=(6, 0))
 
         # Controles
         ctl = tk.Frame(self, bg=t["BG"])
-        ctl.pack(fill="x", pady=(6, 0))
+        ctl.pack(fill="x", pady=(10, 0))
         mk = self._mkbtn
         self.btn_back = mk(ctl, "⏪ 5s", lambda: self.skip(-5))
-        self.btn_play = mk(ctl, "▶  Reproducir", self.toggle_play, accent=True, width=13)
+        self.btn_play = mk(ctl, "▶  Reproducir", self.toggle_play, accent=True, width=128)
         self.btn_fwd = mk(ctl, "5s ⏩", lambda: self.skip(5))
         self.time_lbl = tk.Label(ctl, text="00:00.0 / 00:00", font=F(9, "bold"),
                                  fg=t["TEXT"], bg=t["BG"], width=16, anchor="w")
         self.time_lbl.pack(side="left", padx=(10, 0))
 
         right = tk.Frame(ctl, bg=t["BG"]); right.pack(side="right")
-        self._mkbtn(right, "−", lambda: self.zoom(2.0), side="left", padx=6)
-        self._mkbtn(right, "+", lambda: self.zoom(0.5), side="left", padx=6)
+        self._mkbtn(right, "−", lambda: self.zoom(2.0), side="left", padx=(0, 6), width=34)
+        self._mkbtn(right, "+", lambda: self.zoom(0.5), side="left", padx=(0, 6), width=34)
         self._mkbtn(right, "Todo", self.fit, side="left")
         self.follow_btn = self._mkbtn(right, "Seguir ✓", self._toggle_follow, side="left")
 
@@ -278,19 +274,19 @@ class WaveformPanel(tk.Frame):
         self._show_msg("Carga un audio para ver su forma de onda")
 
     def _mkbtn(self, parent, text, cmd, accent=False, side="left", padx=(0, 6), width=None):
+        """Botón tipo píldora (acento violeta para Reproducir)."""
         t = self.t
-        bg, fg = (t["BLUE_DIM"], t["TEXT"]) if accent else (t["PANEL2"], t["TEXT2"])
-        hb = t["BLUE"] if accent else t["BORDER"]
-        lbl = tk.Label(parent, text=text, font=self.F(8, "bold"), bg=bg, fg=fg,
-                       padx=9, pady=3, cursor="hand2")
-        if width: lbl.config(width=width)
-        lbl.pack(side=side, padx=padx)
-        lbl._colors = (bg, hb)
-        lbl.bind("<Enter>", lambda e: lbl.config(bg=lbl._colors[1]))
-        lbl.bind("<Leave>", lambda e: lbl.config(bg=lbl._colors[0]))
-        lbl.bind("<ButtonRelease-1>", lambda e: cmd() if 0 <= e.x < lbl.winfo_width()
-                 and 0 <= e.y < lbl.winfo_height() else None)
-        return lbl
+        outer = parent.cget("bg")
+        if accent:
+            b = Pill(parent, text, cmd, outer=outer, bg=t["BLUE"], fg=t["ON_ACCENT"],
+                     hover_bg=t["BLUE_DIM"], font=self.F(8, "bold"), padx=14, pady=6,
+                     minwidth=width or 0)
+        else:
+            b = Pill(parent, text, cmd, outer=outer, bg=t["PANEL2"], fg=t["TEXT"],
+                     hover_bg=t["BORDER"], font=self.F(8, "bold"), padx=12, pady=6,
+                     minwidth=width or 0)
+        b.pack(side=side, padx=padx)
+        return b
 
     def _show_msg(self, text, locate=False):
         self.msg_lbl.config(text=text)
@@ -421,19 +417,20 @@ class WaveformPanel(tk.Frame):
         half = (bot - top) / 2 - 1
 
         # fondo de la regla
-        cv.create_rectangle(0, 0, W, self.RULER_H, fill=t["PANEL2"], outline="")
+        cv.create_rectangle(0, 0, W, self.RULER_H, fill=t["PANEL"], outline="")
+        cv.create_line(0, self.RULER_H, W, self.RULER_H, fill=t["BORDER"])
         # selección (detrás de la onda)
-        cv.create_rectangle(0, 0, 0, 0, fill="#1B2B4D", outline="", tags="sel")
+        cv.create_rectangle(0, 0, 0, 0, fill=t["WAVE_SEL"], outline="", tags="sel")
         # zonas sugeridas: bandas superiores
         y0, y1 = self.BAND_Y
         for a, b in self._skip:
             if b > v0 and a < v1:
                 cv.create_rectangle(self._t2x(a), (y0 + y1) / 2, self._t2x(b), y1,
-                                    fill="#F87171", outline="")
+                                    fill=t["SKIP_BAND"], outline="")
         for a, b in self._impact:
             if b > v0 and a < v1:
                 cv.create_rectangle(self._t2x(a), y0, self._t2x(b), (y0 + y1) / 2,
-                                    fill="#FBBF24", outline="")
+                                    fill=t["GOLD_BAND"], outline="")
 
         # onda: una línea por columna de píxel, coloreada por clase
         n = len(self.env)
@@ -441,7 +438,7 @@ class WaveformPanel(tk.Frame):
         edges = np.linspace(i0, i1, W + 1).astype(np.int64)
         edges = np.clip(edges, 0, n)
         env = self.env
-        colors = [CLASS_COLORS[c] for c in self._class_names] if self._col_class is not None else None
+        colors = [t["CLS_" + c] for c in self._class_names] if self._col_class is not None else None
         for x in range(W):
             a, b = edges[x], max(edges[x] + 1, edges[x + 1])
             if a >= n:
@@ -451,7 +448,7 @@ class WaveformPanel(tk.Frame):
             if colors is None:
                 col = t["BLUE"]
             elif self._cut_mask[a]:
-                col = CUT_COLOR
+                col = t["CUT_WAVE"]
             else:
                 col = colors[self._col_class[a]]
             cv.create_line(x + 0.5, mid - h, x + 0.5, mid + h, fill=col)
@@ -462,7 +459,7 @@ class WaveformPanel(tk.Frame):
             for s in self._starts[k0:]:
                 if s > v1: break
                 x = self._t2x(s)
-                cv.create_line(x, top, x, bot, fill="#475569", dash=(2, 3))
+                cv.create_line(x, top, x, bot, fill=t["SEG_LINE"], dash=(2, 3))
 
         # regla de tiempo
         span = v1 - v0
@@ -479,13 +476,13 @@ class WaveformPanel(tk.Frame):
         # marca de inicio sugerido
         if self._start_mark is not None and v0 <= self._start_mark <= v1:
             x = self._t2x(self._start_mark)
-            cv.create_line(x, self.RULER_H, x, bot, fill="#60A5FA", width=2)
+            cv.create_line(x, self.RULER_H, x, bot, fill=t["START_LINE"], width=2)
             cv.create_text(x + 4, self.RULER_H + 1, text="▶ Inicio", anchor="nw",
-                           font=self.F(7, "bold"), fill="#93C5FD")
+                           font=self.F(7, "bold"), fill=t["START_LINE"])
 
         # cabezal
-        cv.create_line(0, 0, 0, H, fill="#F8FAFC", width=2, tags="playhead")
-        cv.create_polygon(0, 0, 0, 0, 0, 0, fill="#F8FAFC", outline="", tags="playhead_tri")
+        cv.create_line(0, 0, 0, H, fill=t["PLAYHEAD"], width=2, tags="playhead")
+        cv.create_polygon(0, 0, 0, 0, 0, 0, fill=t["PLAYHEAD"], outline="", tags="playhead_tri")
         self._place_selection()
         self._place_playhead()
         self._draw_overview()
@@ -519,13 +516,13 @@ class WaveformPanel(tk.Frame):
         W = max(10, ov.winfo_width())
         n = len(self.env)
         if self._col_class is not None:
-            colors = [CLASS_COLORS[c] for c in self._class_names]
+            colors = [self.t["CLS_" + c] for c in self._class_names]
             idx = np.linspace(0, n - 1, W).astype(np.int64)
             run_start, prev = 0, None
             for x in range(W + 1):
                 if x < W:
                     i = idx[x]
-                    col = CUT_COLOR if self._cut_mask[i] else colors[self._col_class[i]]
+                    col = self.t["CUT_WAVE"] if self._cut_mask[i] else colors[self._col_class[i]]
                 else:
                     col = None
                 if col != prev:
@@ -534,9 +531,9 @@ class WaveformPanel(tk.Frame):
                     run_start, prev = x, col
         v0, v1 = self.view
         ov.create_rectangle(v0 / self.duration * W, 1, v1 / self.duration * W, self.OV_H - 1,
-                            outline="#F8FAFC", width=1)
+                            outline=self.t["PLAYHEAD"], width=1)
         ox = self.playhead / self.duration * W
-        ov.create_line(ox, 0, ox, self.OV_H, fill="#F8FAFC", width=2, tags="ov_head")
+        ov.create_line(ox, 0, ox, self.OV_H, fill=self.t["PLAYHEAD"], width=2, tags="ov_head")
 
     # ── interacción ──────────────────────────────────────────────────────────
 
@@ -579,7 +576,7 @@ class WaveformPanel(tk.Frame):
         if self.env is None: return
         t = self._x2t(e.x)
         self.cv.delete("hover")
-        self.cv.create_line(e.x, self.RULER_H, e.x, self.H, fill="#94A3B8", tags="hover")
+        self.cv.create_line(e.x, self.RULER_H, e.x, self.H, fill=self.t["HOVER_LINE"], tags="hover")
         self.cv.tag_raise("playhead")
         txt = fmt_t(t)
         if self._starts:

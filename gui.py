@@ -53,42 +53,27 @@ def _fmt_conf(value) -> str:
         return f"{value:.0%}"
     return "—"
 
-# ─── design tokens ───────────────────────────────────────────────────────────
-
-BG          = "#0F172A"   # deep navy
-PANEL       = "#111827"   # card bg
-PANEL2      = "#1E293B"   # elevated surface
-BORDER      = "#334155"   # subtle border
-
-TEXT        = "#F8FAFC"
-TEXT2       = "#CBD5E1"
-TEXT3       = "#64748B"
-
-BLUE        = "#3B82F6"
-BLUE_DIM    = "#1D4ED8"
-
-RED_DIM     = "#7F1D1D"
-RED_TEXT    = "#FCA5A5"
-GREEN_DIM   = "#14532D"
-GREEN_TEXT  = "#86EFAC"
-YELLOW_DIM  = "#713F12"
-YELLOW_TEXT = "#FDE047"
-
-# ─── fonts ───────────────────────────────────────────────────────────────────
-# "Segoe UI" solo existe en Windows; en macOS Tk caía a una fuente de reemplazo
-# con métricas distintas (textos cortados o desalineados). Se usa la fuente del
-# sistema y, en macOS, un punto más porque los tamaños 7–8 quedaban ilegibles.
+# ─── tema y componentes ──────────────────────────────────────────────────────
+# Los colores (BG, PANEL, TEXT, BLUE = acento…) son variables de módulo que
+# apply_theme() reemplaza con la paleta clara u oscura de theme.py. Todo el
+# código los lee en el momento de dibujar, así el cambio de tema funciona en vivo.
 
 import sys
-if sys.platform == "darwin":
-    FONT_FAMILY, FONT_DELTA = "Helvetica Neue", 1
-elif sys.platform.startswith("win"):
-    FONT_FAMILY, FONT_DELTA = "Segoe UI", 0
-else:
-    FONT_FAMILY, FONT_DELTA = "DejaVu Sans", 0
+import theme as theme_mod
+import ui
+from ui import F, Card, Pill, GradientBar, rounded_entry
 
-def F(size, weight="normal"):
-    return (FONT_FAMILY, size + FONT_DELTA, weight)
+THEME = {}
+
+def apply_theme(name):
+    t = theme_mod.THEMES.get(name, theme_mod.DARK)
+    globals().update({k: v for k, v in t.items() if k.isupper()})
+    THEME.clear(); THEME.update(t)
+    return t
+
+apply_theme(ui.load_settings().get("theme") or ui.system_theme())
+
+_rounded_rect = ui.rounded_rect
 
 def _center_on(win, parent, w, h):
     """Centra una ventana (o Toplevel) sobre su padre / la pantalla."""
@@ -101,58 +86,18 @@ def _center_on(win, parent, w, h):
         y = (win.winfo_screenheight() - h) // 3
     win.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
 
-def _rounded_rect(c, x1, y1, x2, y2, r, **kw):
-    """Rectángulo redondeado limpio (cada esquina duplicada para que el
-    suavizado no deforme los lados)."""
-    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
-    pts = [x1+r, y1,  x1+r, y1,  x2-r, y1,  x2-r, y1,  x2, y1,
-           x2, y1+r,  x2, y1+r,  x2, y2-r,  x2, y2-r,  x2, y2,
-           x2-r, y2,  x2-r, y2,  x1+r, y2,  x1+r, y2,  x1, y2,
-           x1, y2-r,  x1, y2-r,  x1, y1+r,  x1, y1+r,  x1, y1]
-    return c.create_polygon(pts, smooth=True, **kw)
-
-# ─── flat label button (tk.Button ignora bg en macOS) ────────────────────────
-
-class FlatButton(tk.Label):
-    def __init__(self, parent, text, command=None, bg=PANEL, fg=TEXT3,
-                 hover_bg=PANEL2, hover_fg=TEXT, font=None, padx=8, pady=3, **kw):
-        super().__init__(parent, text=text, bg=bg, fg=fg, font=font or F(8),
-                         padx=padx, pady=pady, cursor="hand2", **kw)
-        self._command = command
-        self._colors = (bg, fg)
-        self._hover = (hover_bg, hover_fg)
-        self._inside = False
-        self.bind("<Enter>", self._enter)
-        self.bind("<Leave>", self._leave)
-        self.bind("<ButtonRelease-1>", self._release)
-
-    def set_colors(self, bg, fg, hover_bg=None, hover_fg=None):
-        self._colors = (bg, fg)
-        if hover_bg: self._hover = (hover_bg, hover_fg or fg)
-        self._paint()
-
-    def _paint(self):
-        bg, fg = self._hover if self._inside else self._colors
-        self.config(bg=bg, fg=fg)
-
-    def _enter(self, e): self._inside = True; self._paint()
-    def _leave(self, e): self._inside = False; self._paint()
-
-    def _release(self, e):
-        if self._command and 0 <= e.x < self.winfo_width() and 0 <= e.y < self.winfo_height():
-            self._command()
-
-# ─── dark checkbox (selectcolor no funciona con el tema Aqua) ────────────────
+# ─── casilla de verificación (selectcolor no funciona con el tema Aqua) ─────
 
 class DarkCheck(tk.Frame):
-    def __init__(self, parent, text, variable, bg=PANEL, **kw):
+    def __init__(self, parent, text, variable, bg=None, **kw):
+        bg = bg or PANEL
         super().__init__(parent, bg=bg, cursor="hand2", **kw)
         self._var = variable
-        self._box = tk.Canvas(self, width=16, height=16, bg=bg, highlightthickness=0,
+        self._box = tk.Canvas(self, width=20, height=20, bg=bg, highlightthickness=0,
                               cursor="hand2")
         self._box.pack(side="left")
         self._lbl = tk.Label(self, text=text, font=F(8), fg=TEXT2, bg=bg,
-                             padx=6, cursor="hand2")
+                             padx=8, cursor="hand2")
         self._lbl.pack(side="left")
         for w in (self, self._box, self._lbl):
             w.bind("<Button-1>", self._toggle)
@@ -165,34 +110,32 @@ class DarkCheck(tk.Frame):
     def _draw(self):
         c = self._box; c.delete("all")
         on = bool(self._var.get())
-        _rounded_rect(c, 1, 1, 15, 15, 4, fill=BLUE if on else PANEL2,
+        _rounded_rect(c, 1, 1, 19, 19, 7, fill=BLUE if on else PANEL2,
                       outline=BLUE if on else BORDER)
         if on:
-            c.create_line(4.5, 8.5, 7, 11, 11.5, 5, fill=TEXT, width=2,
+            c.create_line(5.5, 10.5, 8.5, 13.5, 14.5, 6.5, fill=ON_ACCENT, width=2,
                           capstyle="round", joinstyle="round")
 
-# ─── custom rounded button ───────────────────────────────────────────────────
+# ─── botón redondeado (forma de píldora) ─────────────────────────────────────
 
 class RoundedButton(tk.Canvas):
     def __init__(self, parent, text, command=None, width=140, height=36,
-                 radius=8, bg_color=BLUE, bg_hover=BLUE_DIM,
-                 fg_color=TEXT, font_size=10, font_weight="bold",
-                 border_color=None, bg_disabled="#334155", fg_disabled=TEXT3,
+                 radius=8, bg_color=None, bg_hover=None,
+                 fg_color=None, font_size=10, font_weight="bold",
+                 border_color=None, bg_disabled=None, fg_disabled=None,
                  parent_bg=None, **kwargs):
-        pbg = parent_bg or PANEL
         super().__init__(parent, width=width, height=height,
-                         bg=pbg, highlightthickness=0, **kwargs)
+                         bg=parent_bg or PANEL, highlightthickness=0, **kwargs)
         self._text = text
         self._command = command
-        self._radius = radius
-        self._bg = bg_color
-        self._bg_hover = bg_hover
-        self._fg = fg_color
+        self._bg = bg_color or BLUE
+        self._bg_hover = bg_hover or BLUE_DIM
+        self._fg = fg_color or ON_ACCENT
         self._font_size = font_size
         self._font_weight = font_weight
         self._border = border_color
-        self._bg_disabled = bg_disabled
-        self._fg_disabled = fg_disabled
+        self._bg_disabled = bg_disabled or DISABLED_BG
+        self._fg_disabled = fg_disabled or DISABLED_FG
         self._state = "normal"
         self._hover = False
         self._pressed = False
@@ -219,9 +162,8 @@ class RoundedButton(tk.Canvas):
                 else self._bg_hover if (self._hover or self._pressed) else self._bg)
         fg = self._fg_disabled if disabled else self._fg
         outline = self._border if (self._border and not disabled) else fill
-        # Inset de 1 px: antes el contorno quedaba recortado en el borde
-        # derecho/inferior del canvas.
-        _rounded_rect(self, 1, 1, w - 1, h - 1, self._radius,
+        # Forma de píldora: radio = media altura.
+        _rounded_rect(self, 1, 1, w - 1, h - 1, h / 2,
                       fill=fill, outline=outline, width=1)
         dy = 1 if self._pressed else 0
         self.create_text(w / 2, h / 2 + dy, text=self._text, fill=fg,
@@ -262,11 +204,20 @@ class RoundedButton(tk.Canvas):
         self._draw()
 
 
-# ─── animated waveform ───────────────────────────────────────────────────────
+def secondary_button(parent, text, command, width=140, height=36, outer=None, fg=None,
+                     font_size=9, font_weight="normal"):
+    """Botón secundario neutro (superficie elevada con borde suave)."""
+    return RoundedButton(parent, text, command, width, height,
+                         bg_color=PANEL2, bg_hover=BORDER, fg_color=fg or TEXT,
+                         border_color=BORDER, font_size=font_size,
+                         font_weight=font_weight, parent_bg=outer or PANEL)
+
+
+# ─── animación del encabezado (barras con los colores del degradado) ────────
 
 class WaveformCanvas(tk.Canvas):
-    def __init__(self, parent, width=280, height=38, bg=BG, **kwargs):
-        kwargs["bg"] = bg
+    def __init__(self, parent, width=280, height=38, bg=None, **kwargs):
+        kwargs["bg"] = bg or BG
         kwargs.setdefault("highlightthickness", 0)
         super().__init__(parent, width=width, height=height, **kwargs)
         self._bars = [random.uniform(0.1, 0.9) for _ in range(36)]
@@ -274,6 +225,12 @@ class WaveformCanvas(tk.Canvas):
         self._active = False
         self._after_id = None
         self._items = []
+        n = len(self._bars)
+        g = theme_mod.GRADIENT
+        self._colors = [ui._blend(g[min(int(i / (n - 1) * (len(g) - 1)), len(g) - 2)],
+                                  g[min(int(i / (n - 1) * (len(g) - 1)), len(g) - 2) + 1],
+                                  (i / (n - 1) * (len(g) - 1)) % 1 if i < n - 1 else 1)
+                        for i in range(n)]
         self.bind("<Configure>", lambda e: self._draw(rebuild=True))
         self._draw(rebuild=True)
 
@@ -282,22 +239,18 @@ class WaveformCanvas(tk.Canvas):
         if w <= 1 or h <= 1:
             w, h = int(self["width"]), int(self["height"])
         n = len(self._bars)
-        # Barras y separaciones uniformes centradas (antes quedaban amontonadas
-        # a la izquierda porque el ancho se leía antes de mostrar la ventana).
         step = w / n
         bw = max(2, step * 0.55)
         cy = h / 2
         if rebuild or len(self._items) != n:
             self.delete("all")
-            self._items = [self.create_rectangle(0, 0, 0, 0, outline="") for _ in range(n)]
-        # Se actualizan coordenadas en lugar de borrar/crear 36 rectángulos por
-        # cuadro: elimina el parpadeo de la animación.
+            self._items = [self.create_line(0, 0, 0, 0, capstyle="round") for _ in range(n)]
+        # Se actualizan coordenadas en lugar de borrar/crear: sin parpadeo.
         for i, amp in enumerate(self._bars):
-            x = i * step + (step - bw) / 2
-            bh = max(2, amp * h * 0.85)
-            color = BLUE if amp > 0.6 else "#60A5FA" if amp > 0.35 else "#1E40AF"
-            self.coords(self._items[i], x, cy - bh / 2, x + bw, cy + bh / 2)
-            self.itemconfigure(self._items[i], fill=color)
+            x = i * step + step / 2
+            bh = max(2, amp * h * 0.8)
+            self.coords(self._items[i], x, cy - bh / 2, x, cy + bh / 2)
+            self.itemconfigure(self._items[i], fill=self._colors[i], width=bw)
 
     def start_animation(self):
         self._active = True
@@ -309,7 +262,8 @@ class WaveformCanvas(tk.Canvas):
             try: self.after_cancel(self._after_id)
             except: pass
         self._bars = [random.uniform(0.1, 0.5) for _ in range(36)]
-        self._draw()
+        try: self._draw()
+        except tk.TclError: pass
 
     def _animate(self):
         if not self._active:
@@ -319,7 +273,8 @@ class WaveformCanvas(tk.Canvas):
             self._bars[i] = max(0.05, min(1.0,
                 0.5 + 0.4 * math.sin(self._phase + i * 0.45)
                 + random.uniform(-0.08, 0.08)))
-        self._draw()
+        try: self._draw()
+        except tk.TclError: return
         self._after_id = self.after(55, self._animate)
 
 
@@ -333,7 +288,7 @@ class AudioResumApp:
             self.root = tk.Tk()
 
         self.root.title("AUDIO_RESUM")
-        self.root.minsize(1080, 790)
+        self.root.minsize(1240, 960)
         self.root.configure(bg=BG)
 
         self.audio_path: Optional[str] = None
@@ -355,6 +310,7 @@ class AudioResumApp:
         self._sugg_collapsed = False
         self._stat_vars = {}
         self._spinner_idx = 0
+        self._header_kind, self._header_text = "ready", None
 
         result = self._detect_models()
         self._llm_models        = result["display_names"]
@@ -485,16 +441,11 @@ class AudioResumApp:
 
     def _update_model_type_label(self, event=None):
         mtype = self._get_model_type(self._get_actual_model(self.llm_var.get()))
-        # Fondo acorde a cada color (antes el fondo verde quedaba fijo y el
-        # texto naranja/azul se veía sobre verde).
-        lbl = {"cloud":("Cloud","#60A5FA","#172554"),
-               "lm_studio":("LM Studio","#FB923C","#431407"),
-               "bedrock":("Bedrock","#FBBF24","#422006"),
-               "local":("Local","#4ADE80","#052E16"),
-               "claude_cli":("Claude","#E8957A","#3B1A10"),
-               **{v["model_type"]: v["badge"] for v in providers.PROVIDERS.values()},
-               }.get(mtype,("Local","#4ADE80","#052E16"))
-        self.model_type_label.config(text=lbl[0], fg=lbl[1], bg=lbl[2])
+        names = {"cloud": "Cloud", "lm_studio": "LM Studio", "bedrock": "Bedrock",
+                 "local": "Local", "claude_cli": "Claude",
+                 **{v["model_type"]: v["badge"][0] for v in providers.PROVIDERS.values()}}
+        fg, bg = BADGES.get(mtype, BADGES["local"])
+        self.model_type_label.config(text=names.get(mtype, "Local"), fg=fg, bg=bg)
 
     def _refresh_models(self, fetch_remote=True):
         if fetch_remote:
@@ -528,57 +479,61 @@ class AudioResumApp:
         s.configure(".", background=BG, foreground=TEXT, font=F(10), fieldbackground=PANEL2,
                     bordercolor=BORDER, lightcolor=PANEL2, darkcolor=PANEL2,
                     focuscolor=BLUE, troughcolor=PANEL)
-        # En "clam" lightcolor/darkcolor dibujan un bisel claro alrededor de
-        # treeview, scrollbars y combobox: se igualan al fondo para que no
-        # aparezcan líneas grises/blancas sueltas.
+        # La tabla va dentro de una tarjeta redondeada: sin bordes propios, y
+        # lightcolor/darkcolor iguales al fondo para que "clam" no dibuje biseles.
         s.configure("Dark.Treeview", background=PANEL, fieldbackground=PANEL,
-                    foreground=TEXT2, rowheight=34, font=F(9),
-                    bordercolor=BORDER, lightcolor=PANEL, darkcolor=PANEL,
-                    borderwidth=1, relief="flat")
-        s.layout("Dark.Treeview", [("Treeview.field", {"sticky": "nswe", "border": 1,
+                    foreground=TEXT, rowheight=40, font=F(9),
+                    bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL,
+                    borderwidth=0, relief="flat")
+        s.layout("Dark.Treeview", [("Treeview.field", {"sticky": "nswe", "border": 0,
                  "children": [("Treeview.padding", {"sticky": "nswe",
                  "children": [("Treeview.treearea", {"sticky": "nswe"})]})]})])
-        s.configure("Dark.Treeview.Heading", background=PANEL2, foreground=TEXT3,
-                    font=F(8,"bold"), relief="flat", borderwidth=0,
-                    bordercolor=PANEL2, lightcolor=PANEL2, darkcolor=PANEL2,
-                    padding=(8, 6))
+        s.configure("Dark.Treeview.Heading", background=PANEL, foreground=TEXT3,
+                    font=F(8, "bold"), relief="flat", borderwidth=0,
+                    bordercolor=PANEL, lightcolor=PANEL, darkcolor=PANEL,
+                    padding=(10, 10))
         s.map("Dark.Treeview",
-              background=[("selected","#1E3A5F")], foreground=[("selected",TEXT)])
+              background=[("selected", SEL_BG)], foreground=[("selected", TEXT)])
         s.map("Dark.Treeview.Heading",
-              background=[("pressed",BORDER),("active",BORDER)],
-              foreground=[("active",TEXT2)],
-              relief=[("pressed","flat"),("active","flat")])
+              background=[("pressed", PANEL2), ("active", PANEL2)],
+              foreground=[("active", TEXT)],
+              relief=[("pressed", "flat"), ("active", "flat")])
         for orient in ("Vertical", "Horizontal"):
             st = f"Dark.{orient}.TScrollbar"
-            s.configure(st, background=PANEL2, troughcolor=PANEL,
-                        bordercolor=PANEL, lightcolor=PANEL2, darkcolor=PANEL2,
-                        arrowcolor=TEXT3, gripcount=0, relief="flat",
+            # Barra visible pero discreta: guía de color SCROLL sobre el fondo de
+            # la tarjeta; las flechas se pintan del color del fondo (invisibles).
+            s.configure(st, background=SCROLL, troughcolor=PANEL,
+                        bordercolor=PANEL, lightcolor=SCROLL, darkcolor=SCROLL,
+                        arrowcolor=PANEL, gripcount=0, relief="flat",
                         width=10, arrowsize=10)
-            s.map(st, background=[("pressed",BORDER),("active",BORDER),("disabled",PANEL)],
-                  arrowcolor=[("disabled",PANEL2),("active",TEXT2)],
-                  lightcolor=[("active",BORDER)], darkcolor=[("active",BORDER)])
+            s.map(st, background=[("pressed", BLUE), ("active", BLUE), ("disabled", PANEL)],
+                  lightcolor=[("active", BLUE), ("pressed", BLUE)],
+                  darkcolor=[("active", BLUE), ("pressed", BLUE)],
+                  arrowcolor=[("active", PANEL), ("disabled", PANEL)])
         s.configure("Wave.Horizontal.TProgressbar",
                     background=BLUE, troughcolor=PANEL2,
-                    bordercolor=BG, lightcolor=BLUE, darkcolor=BLUE, thickness=4)
+                    bordercolor=BG, lightcolor=BLUE, darkcolor=BLUE, thickness=6)
+        # El combobox va dentro de un campo redondeado del mismo color, así que
+        # su propio borde se iguala al fondo del campo.
         s.configure("Dark.TCombobox",
                     background=PANEL2, foreground=TEXT, fieldbackground=PANEL2,
-                    arrowcolor=TEXT3, bordercolor=BORDER,
-                    lightcolor=PANEL2, darkcolor=PANEL2, padding=(6, 3),
+                    arrowcolor=TEXT2, bordercolor=PANEL2, arrowsize=14,
+                    lightcolor=PANEL2, darkcolor=PANEL2, padding=(4, 4),
                     selectbackground=PANEL2, selectforeground=TEXT)
         s.map("Dark.TCombobox",
-              fieldbackground=[("readonly",PANEL2),("disabled",PANEL)],
-              foreground=[("disabled",TEXT3),("readonly",TEXT)],
-              background=[("active",BORDER),("pressed",BORDER)],
-              bordercolor=[("focus",BLUE),("active",BORDER)],
-              arrowcolor=[("active",TEXT),("disabled",TEXT3)],
-              selectbackground=[("readonly",PANEL2)],
-              selectforeground=[("readonly",TEXT)])
-        # La lista desplegable del combobox es un tk.Listbox: sin esto salía
-        # blanca sobre la interfaz oscura.
-        self.root.option_add("*TCombobox*Listbox.background", PANEL2)
+              fieldbackground=[("readonly", PANEL2), ("disabled", PANEL)],
+              foreground=[("disabled", DISABLED_FG), ("readonly", TEXT)],
+              background=[("active", PANEL2), ("pressed", PANEL2)],
+              bordercolor=[("focus", PANEL2), ("active", PANEL2)],
+              lightcolor=[("focus", PANEL2)], darkcolor=[("focus", PANEL2)],
+              arrowcolor=[("active", BLUE), ("disabled", DISABLED_FG)],
+              selectbackground=[("readonly", PANEL2)],
+              selectforeground=[("readonly", TEXT)])
+        # La lista desplegable del combobox es un tk.Listbox.
+        self.root.option_add("*TCombobox*Listbox.background", PANEL)
         self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
-        self.root.option_add("*TCombobox*Listbox.selectBackground", BLUE_DIM)
-        self.root.option_add("*TCombobox*Listbox.selectForeground", TEXT)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", BLUE)
+        self.root.option_add("*TCombobox*Listbox.selectForeground", ON_ACCENT)
         self.root.option_add("*TCombobox*Listbox.font", F(9))
         self.root.option_add("*TCombobox*Listbox.borderWidth", 0)
         self.root.option_add("*TCombobox*Listbox.relief", "flat")
@@ -590,62 +545,94 @@ class AudioResumApp:
         self.llm_var     = tk.StringVar(value=self._llm_default)
         self.target_var  = tk.StringVar(value="")
         self.deep_var    = tk.BooleanVar(value=False)
+        self.root.configure(bg=BG)
 
-        # ── Header ──────────────────────────────────────────────────────────
-        hdr = tk.Frame(self.root, bg=BG, height=56)
+        # ── Encabezado ──────────────────────────────────────────────────────
+        hdr = tk.Frame(self.root, bg=BG, height=72)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
-        tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
 
-        # Logo
         logo = tk.Frame(hdr, bg=BG)
-        logo.pack(side="left", padx=(22,0))
-        tk.Label(logo, text="◈", font=F(20), fg=BLUE, bg=BG).pack(side="left")
-        tk.Label(logo, text="AUDIO_RESUM", font=F(14,"bold"),
-                 fg=TEXT, bg=BG).pack(side="left", padx=(6,0))
-        tk.Frame(logo, bg=BORDER, width=1, height=18).pack(side="left", padx=(14,0))
-        tk.Label(logo, text="Transcripción & Análisis IA",
-                 font=F(9), fg=TEXT3, bg=BG).pack(side="left", padx=(14,0))
+        logo.pack(side="left", padx=(26, 0))
+        icon = tk.Canvas(logo, width=40, height=40, bg=BG, highlightthickness=0)
+        icon.pack(side="left")
+        _rounded_rect(icon, 1, 1, 39, 39, 12, fill=BLUE, outline=BLUE)
+        for i, (hgt, col) in enumerate(zip((10, 20, 14, 24, 12), theme_mod.GRADIENT[1:] + ["#FFFFFF"])):
+            x = 10 + i * 5
+            icon.create_line(x, 20 - hgt / 2, x, 20 + hgt / 2, fill="#FFFFFF" if i % 2 else col,
+                             width=3, capstyle="round")
+        title = tk.Frame(logo, bg=BG); title.pack(side="left", padx=(12, 0))
+        tk.Label(title, text="AUDIO_RESUM", font=F(14, "bold"), fg=TEXT, bg=BG).pack(anchor="w")
+        tk.Label(title, text="Transcripción y edición con IA", font=F(8), fg=TEXT3,
+                 bg=BG).pack(anchor="w")
 
-        # Right side of header
         hdr_right = tk.Frame(hdr, bg=BG)
-        hdr_right.pack(side="right", padx=(0,20))
-        self.header_status = tk.Label(hdr_right, text="Listo",
-                                       font=F(8,"bold"), width=12,
-                                       fg=GREEN_TEXT, bg=GREEN_DIM, padx=10, pady=4)
-        self.header_status.pack(side="right", padx=(14,0))
-        self._waveform = WaveformCanvas(hdr_right, width=240, height=38, bg=BG)
+        hdr_right.pack(side="right", padx=(0, 26))
+        is_dark = THEME.get("NAME") == "dark"
+        self.theme_btn = Pill(hdr_right, "☀  Modo claro" if is_dark else "☾  Modo oscuro",
+                              self._toggle_theme, outer=BG, bg=PANEL2, fg=TEXT,
+                              hover_bg=BORDER, font=F(8, "bold"), padx=14, pady=7)
+        self.theme_btn.pack(side="right", padx=(12, 0))
+        self.header_status = Pill(hdr_right, "Listo", outer=BG, bg=GREEN_BG, fg=GREEN_TEXT,
+                                  font=F(8, "bold"), padx=14, pady=7, minwidth=120)
+        self.header_status.pack(side="right", padx=(16, 0))
+        self._waveform = WaveformCanvas(hdr_right, width=220, height=38, bg=BG)
         self._waveform.pack(side="right")
 
-        # ── Body ─────────────────────────────────────────────────────────────
+        GradientBar(self.root, theme_mod.GRADIENT, height=3).pack(fill="x")
+
+        # ── Cuerpo ──────────────────────────────────────────────────────────
         body = tk.Frame(self.root, bg=BG)
         body.pack(fill="both", expand=True)
 
-        # Sidebar
-        sidebar = tk.Frame(body, bg=PANEL, width=310)
-        sidebar.pack(side="left", fill="y")
+        sidebar = tk.Frame(body, bg=BG, width=350)
+        sidebar.pack(side="left", fill="y", padx=(22, 0), pady=(18, 16))
         sidebar.pack_propagate(False)
-        tk.Frame(body, bg=BORDER, width=1).pack(side="left", fill="y")
 
-        # Content
         content = tk.Frame(body, bg=BG)
         content.pack(side="left", fill="both", expand=True)
 
         self._build_sidebar(sidebar)
         self._build_content(content)
+        self._set_header(self._header_kind, self._header_text)
 
-    # ── Sidebar ───────────────────────────────────────────────────────────────
+    # Estados del indicador del encabezado (colores del tema activo)
+    def _set_header(self, kind, text=None):
+        self._header_kind = kind
+        self._header_text = text or {"ready": "Listo", "processing": "Procesando…",
+                                     "error": "Error", "cancel": "Cancelado",
+                                     "done": "Completado", "history": "Historial"}[kind]
+        fg, bg = {"ready": (GREEN_TEXT, GREEN_BG), "done": (GREEN_TEXT, GREEN_BG),
+                  "processing": (YELLOW_TEXT, YELLOW_BG), "cancel": (YELLOW_TEXT, YELLOW_BG),
+                  "error": (RED_TEXT, RED_BG), "history": (SKY, SKY_BG)}[kind]
+        self.header_status.config(text=self._header_text, fg=fg, bg=bg)
+
+    def _card(self, parent, title=None, outer=None, **kw):
+        """Tarjeta redondeada con título opcional; devuelve el contenedor interior."""
+        c = Card(parent, fill=PANEL, outer=outer or BG, radius=18, padx=18, pady=14, **kw)
+        if title:
+            tk.Label(c.body, text=title, font=F(9, "bold"), fg=TEXT, bg=PANEL,
+                     anchor="w").pack(fill="x", pady=(0, 10))
+        return c
+
+    def _combo(self, parent, var, values, width=8):
+        """Combobox dentro de un campo redondeado."""
+        field = Card(parent, fill=PANEL2, outer=PANEL, radius=12, padx=8, pady=2)
+        cb = ttk.Combobox(field.body, textvariable=var, values=values, width=width,
+                          style="Dark.TCombobox", state="readonly" if values else "normal",
+                          font=F(9))
+        cb.pack(fill="x")
+        cb.bind("<<ComboboxSelected>>", lambda e: e.widget.selection_clear(), add="+")
+        return field, cb
+
+    # ── Barra lateral ─────────────────────────────────────────────────────────
 
     def _build_sidebar(self, p):
-        # -- Drop zone --
-        dz = tk.Frame(p, bg=PANEL, padx=16, pady=16)
-        dz.pack(fill="x")
-        tk.Label(dz, text="ARCHIVO DE AUDIO", font=F(7,"bold"),
-                 fg=TEXT3, bg=PANEL, anchor="w").pack(fill="x", pady=(0,8))
-
-        self.drop_canvas = tk.Canvas(dz, height=96, bg=PANEL2,
-                                      highlightthickness=1,
-                                      highlightbackground=BORDER,
+        # -- Archivo --
+        c = self._card(p, "Archivo de audio")
+        c.pack(fill="x")
+        dz = c.body
+        self.drop_canvas = tk.Canvas(dz, height=100, bg=PANEL, highlightthickness=0,
                                       cursor="hand2", relief="flat")
         self.drop_canvas.pack(fill="x")
         if HAS_DND:
@@ -659,163 +646,107 @@ class AudioResumApp:
 
         self.file_label = tk.Label(dz, text="Ningún archivo seleccionado",
                                     font=F(8), fg=TEXT3, bg=PANEL,
-                                    wraplength=265, anchor="w", justify="left")
-        self.file_label.pack(anchor="w", pady=(5,0))
+                                    wraplength=290, anchor="w", justify="left")
+        self.file_label.pack(anchor="w", pady=(8, 0))
 
-        tk.Frame(p, bg=BORDER, height=1).pack(fill="x", padx=16)
+        # -- Configuración --
+        c = self._card(p, "Configuración")
+        c.pack(fill="x", pady=(14, 0))
+        cfg = c.body
 
-        # -- Config --
-        cfg = tk.Frame(p, bg=PANEL, padx=16, pady=12)
-        cfg.pack(fill="x")
-        tk.Label(cfg, text="CONFIGURACIÓN", font=F(7,"bold"),
-                 fg=TEXT3, bg=PANEL).pack(anchor="w", pady=(0,10))
+        def caption(parent, text):
+            return tk.Label(parent, text=text, font=F(8), fg=TEXT2, bg=PANEL, anchor="w")
 
-        # Whisper
-        r1 = tk.Frame(cfg, bg=PANEL)
-        r1.pack(fill="x", pady=(0,6))
-        tk.Label(r1, text="Whisper", font=F(8), fg=TEXT3,
-                 bg=PANEL, width=10, anchor="w").pack(side="left")
-        self.whisper_combo = ttk.Combobox(r1, textvariable=self.whisper_var,
-                                           values=["tiny","base","small","medium","large","large-v3-turbo"],
-                                           width=8, style="Dark.TCombobox", state="readonly",
-                                           font=F(9))
-        self.whisper_combo.pack(side="left", fill="x", expand=True)
+        caption(cfg, "Whisper").pack(fill="x")
+        f, self.whisper_combo = self._combo(cfg, self.whisper_var,
+                                            ["tiny", "base", "small", "medium", "large", "large-v3-turbo"])
+        f.pack(fill="x", pady=(4, 12))
 
-        # LLM — etiqueta, tipo y ↻ en una línea; el combobox debajo a todo el
-        # ancho (en una sola fila el nombre del modelo quedaba cortado).
-        r2 = tk.Frame(cfg, bg=PANEL)
-        r2.pack(fill="x", pady=(4,4))
-        tk.Label(r2, text="Modelo LLM", font=F(8), fg=TEXT3,
-                 bg=PANEL, anchor="w").pack(side="left")
-        FlatButton(r2, "↻", self._refresh_models, bg=PANEL, fg=TEXT3,
-                   hover_bg=PANEL2, hover_fg=TEXT, font=F(11),
-                   padx=5, pady=0).pack(side="right")
-        self.model_type_label = tk.Label(r2, text="", font=F(7,"bold"),
-                                          bg=GREEN_DIM, fg=GREEN_TEXT, padx=6, pady=1)
-        self.model_type_label.pack(side="right", padx=(0,4))
-        self.llm_combo = ttk.Combobox(cfg, textvariable=self.llm_var,
-                                       values=self._llm_models, width=6,
-                                       style="Dark.TCombobox", font=F(9),
-                                       state="readonly" if self._llm_models else "normal")
-        self.llm_combo.pack(fill="x", pady=(0,8))
-        self.llm_combo.bind("<<ComboboxSelected>>", self._update_model_type_label)
-        # Evita el texto resaltado (selección azul) que quedaba en el campo
-        # después de elegir una opción.
-        for cb in (self.whisper_combo, self.llm_combo):
-            cb.bind("<<ComboboxSelected>>", lambda e: e.widget.selection_clear(), add="+")
+        r2 = tk.Frame(cfg, bg=PANEL); r2.pack(fill="x")
+        caption(r2, "Modelo LLM").pack(side="left")
+        Pill(r2, "↻", self._refresh_models, outer=PANEL, bg=PANEL, fg=TEXT2,
+             hover_bg=PANEL2, hover_fg=BLUE, font=F(10, "bold"), padx=8, pady=1).pack(side="right")
+        self.model_type_label = Pill(r2, " ", outer=PANEL, bg=GREEN_BG, fg=GREEN_TEXT,
+                                     font=F(7, "bold"), padx=9, pady=2)
+        self.model_type_label.pack(side="right", padx=(0, 6))
+        f, self.llm_combo = self._combo(cfg, self.llm_var, self._llm_models, width=6)
+        f.pack(fill="x", pady=(4, 12))
+        self.llm_combo.bind("<<ComboboxSelected>>", self._update_model_type_label, add="+")
 
-        # Target
-        r3 = tk.Frame(cfg, bg=PANEL)
-        r3.pack(fill="x", pady=(0,6))
-        tk.Label(r3, text="Dur. objetivo", font=F(8), fg=TEXT3,
-                 bg=PANEL, width=10, anchor="w").pack(side="left")
-        self.target_entry = tk.Entry(r3, textvariable=self.target_var, width=6,
-                                      font=F(9), bg=PANEL2, fg=TEXT,
-                                      insertbackground=TEXT, relief="flat",
-                                      highlightthickness=1, highlightbackground=BORDER,
-                                      highlightcolor=BLUE)
-        self.target_entry.pack(side="left", ipady=3)
-        tk.Label(r3, text="min", font=F(8), fg=TEXT3,
-                 bg=PANEL, padx=4).pack(side="left")
+        r3 = tk.Frame(cfg, bg=PANEL); r3.pack(fill="x", pady=(0, 12))
+        caption(r3, "Duración objetivo").pack(side="left")
+        tk.Label(r3, text="min", font=F(8), fg=TEXT3, bg=PANEL).pack(side="right", padx=(6, 0))
+        tf, self.target_entry = rounded_entry(r3, PANEL, PANEL2, PANEL2, BLUE, TEXT,
+                                              var=self.target_var, font=F(9), ipady=4)
+        self.target_entry.configure(width=6, justify="center")
+        tf.pack(side="right")
 
-        # Deep analysis
-        r4 = tk.Frame(cfg, bg=PANEL)
-        r4.pack(fill="x", pady=(0,4))
-        DarkCheck(r4, "Análisis profundo", self.deep_var, bg=PANEL).pack(anchor="w", pady=(2,0))
+        DarkCheck(cfg, "Análisis profundo", self.deep_var, bg=PANEL).pack(anchor="w")
+        Pill(cfg, "⚙  Proveedores y API keys", self._show_providers_dialog, outer=PANEL,
+             bg=PANEL, fg=BLUE, hover_bg=PANEL2, font=F(8, "bold"), padx=8, pady=4
+             ).pack(anchor="w", pady=(10, 0))
 
-        # AWS
-        FlatButton(cfg, "⚙  Proveedores y API keys", self._show_providers_dialog,
-                   bg=PANEL, fg=TEXT3, hover_bg=PANEL2, hover_fg=TEXT2,
-                   font=F(8), padx=4, pady=3).pack(anchor="w", pady=(6,0))
-
-        tk.Frame(p, bg=BORDER, height=1).pack(fill="x", padx=16)
-
-        # -- Buttons --
-        bf = tk.Frame(p, bg=PANEL, padx=16, pady=14)
-        bf.pack(fill="x")
-
+        # -- Acciones --
+        bf = tk.Frame(p, bg=BG)
+        bf.pack(fill="x", pady=(14, 0))
         self.process_btn = RoundedButton(
-            bf, "Analizar con IA", self._start_processing,
-            width=276, height=42, radius=8,
-            bg_color=BLUE, bg_hover=BLUE_DIM, fg_color=TEXT,
-            font_size=10, font_weight="bold", parent_bg=PANEL)
-        self.process_btn.pack(fill="x", pady=(0,8))
+            bf, "✦  Analizar con IA", self._start_processing, width=300, height=46,
+            font_size=10, font_weight="bold", parent_bg=BG)
+        self.process_btn.pack(fill="x", pady=(0, 10))
         self.process_btn.config_state("disabled")
 
-        self.transcribe_btn = RoundedButton(
-            bf, "Solo Transcribir", self._start_transcription_only,
-            width=276, height=36, radius=8,
-            bg_color=PANEL2, bg_hover=BORDER, fg_color=TEXT2,
-            border_color=BORDER, font_size=9, font_weight="normal", parent_bg=PANEL)
-        self.transcribe_btn.pack(fill="x", pady=(0,8))
+        self.transcribe_btn = secondary_button(bf, "Solo transcribir", self._start_transcription_only,
+                                               300, 40, outer=BG)
+        self.transcribe_btn.pack(fill="x", pady=(0, 10))
         self.transcribe_btn.config_state("disabled")
 
-        row_btns = tk.Frame(bf, bg=PANEL)
+        row_btns = tk.Frame(bf, bg=BG)
         row_btns.pack(fill="x")
         row_btns.columnconfigure(0, weight=1, uniform="rb")
         row_btns.columnconfigure(1, weight=1, uniform="rb")
-        self.history_btn = RoundedButton(
-            row_btns, "Historial", self._show_history,
-            width=132, height=32, radius=6,
-            bg_color=PANEL2, bg_hover=BORDER, fg_color=TEXT2,
-            border_color=BORDER, font_size=8, font_weight="normal", parent_bg=PANEL)
-        self.history_btn.grid(row=0, column=0, sticky="ew", padx=(0,4))
-
-        self.export_btn = RoundedButton(
-            row_btns, "Exportar", self._export_transcript,
-            width=132, height=32, radius=6,
-            bg_color=PANEL2, bg_hover=BORDER, fg_color=TEXT2,
-            border_color=BORDER, font_size=8, font_weight="normal", parent_bg=PANEL)
-        self.export_btn.grid(row=0, column=1, sticky="ew", padx=(4,0))
+        self.history_btn = secondary_button(row_btns, "Historial", self._show_history, 140, 38, outer=BG)
+        self.history_btn.grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        self.export_btn = secondary_button(row_btns, "Exportar", self._export_transcript, 140, 38, outer=BG)
+        self.export_btn.grid(row=0, column=1, sticky="ew", padx=(5, 0))
         self.export_btn.config_state("disabled")
 
-        self.plain_btn = RoundedButton(
-            bf, "Extraer texto plano", self._export_plain_text,
-            width=276, height=32, radius=6,
-            bg_color=PANEL2, bg_hover=BORDER, fg_color=TEXT2,
-            border_color=BORDER, font_size=8, font_weight="normal", parent_bg=PANEL)
-        self.plain_btn.pack(fill="x", pady=(8,0))
+        self.plain_btn = secondary_button(bf, "Extraer texto plano", self._export_plain_text,
+                                          300, 38, outer=BG)
+        self.plain_btn.pack(fill="x", pady=(10, 0))
         self.plain_btn.config_state("disabled")
 
         self.cancel_btn = RoundedButton(
-            bf, "Cancelar", self._cancel_processing,
-            width=276, height=32, radius=6,
-            bg_color="#7F1D1D", bg_hover="#991B1B", fg_color=RED_TEXT,
-            font_size=9, font_weight="bold", parent_bg=PANEL)
-        # hidden until processing
+            bf, "Cancelar", self._cancel_processing, width=300, height=38,
+            bg_color=CANCEL_BG, bg_hover=CANCEL_HOVER, fg_color=RED_TEXT,
+            font_size=9, font_weight="bold", parent_bg=BG)
+        # oculto hasta que se procesa
 
-        tk.Frame(p, bg=BORDER, height=1).pack(fill="x", padx=16)
-
-        # -- Stats mini panel --
-        self.stats_outer = tk.Frame(p, bg=PANEL, padx=16, pady=10)
-        self.stats_outer.pack(fill="x")
+        # -- Estadísticas --
+        self.stats_outer = tk.Frame(p, bg=BG)
+        self.stats_outer.pack(fill="x", pady=(14, 0))
         self._build_stats()
 
     def _build_stats(self):
         for w in self.stats_outer.winfo_children():
             w.destroy()
-        tk.Label(self.stats_outer, text="ESTADÍSTICAS", font=F(7,"bold"),
-                 fg=TEXT3, bg=PANEL).pack(anchor="w", pady=(0,6))
-        row = tk.Frame(self.stats_outer, bg=PANEL)
+        row = tk.Frame(self.stats_outer, bg=BG)
         row.pack(fill="x")
         self._stat_vars = {}
-        # grid con columnas uniformes: con pack las tarjetas tenían anchos
-        # distintos según el número y sobraba margen a la derecha.
         for i, (lbl, val, color, bg) in enumerate([
-            ("Total",   "—", TEXT2,       PANEL2),
-            ("Relev.",  "—", GREEN_TEXT,  "#052E16"),
-            ("Redund.", "—", RED_TEXT,    "#450A0A"),
+            ("Total",   "—", BLUE,       PANEL),
+            ("Relev.",  "—", GREEN_TEXT, GREEN_BG),
+            ("Redund.", "—", RED_TEXT,   RED_BG),
         ]):
             row.columnconfigure(i, weight=1, uniform="stat")
-            card = tk.Frame(row, bg=bg, padx=6, pady=6)
+            card = Card(row, fill=bg, outer=BG, radius=16, padx=8, pady=10)
             card.grid(row=0, column=i, sticky="nsew",
-                      padx=(0 if i == 0 else 3, 0 if i == 2 else 3))
+                      padx=(0 if i == 0 else 4, 0 if i == 2 else 4))
             v = tk.StringVar(value=val)
             self._stat_vars[lbl] = v
-            tk.Label(card, textvariable=v, font=F(15,"bold"),
+            tk.Label(card.body, textvariable=v, font=F(16, "bold"),
                      fg=color, bg=bg).pack()
-            tk.Label(card, text=lbl, font=F(7),
-                     fg=TEXT3, bg=bg).pack()
+            tk.Label(card.body, text=lbl, font=F(7, "bold"),
+                     fg=TEXT2, bg=bg).pack()
 
     def _update_stats(self, result):
         if not self._stat_vars: return
@@ -823,179 +754,169 @@ class AudioResumApp:
         self._stat_vars.get("Relev.", tk.StringVar()).set(str(result.get("relevant",0)))
         self._stat_vars.get("Redund.",tk.StringVar()).set(str(result.get("redundant",0)))
 
-    # ── Content ───────────────────────────────────────────────────────────────
+    # ── Contenido ─────────────────────────────────────────────────────────────
 
     def _build_content(self, p):
-        # Progress bar area
-        prog = tk.Frame(p, bg=BG, padx=22)
-        prog.pack(fill="x", pady=(14, 0))
+        PADX = 26
+        # Estado y progreso
+        prog = tk.Frame(p, bg=BG, padx=PADX)
+        prog.pack(fill="x", pady=(18, 0))
         pt = tk.Frame(prog, bg=BG)
-        pt.pack(fill="x", pady=(0,5))
+        pt.pack(fill="x", pady=(0, 8))
         self.status_label = tk.Label(pt, text="Carga un audio para comenzar",
-                                      font=F(9), fg=TEXT3, bg=BG, anchor="w")
+                                      font=F(10, "bold"), fg=TEXT, bg=BG, anchor="w")
         self.status_label.pack(side="left", fill="x", expand=True)
-        self.elapsed_label = tk.Label(pt, text="", font=F(9,"bold"),
-                                       fg=BLUE, bg=BG)
+        self.elapsed_label = tk.Label(pt, text="", font=F(10, "bold"), fg=BLUE, bg=BG)
         self.elapsed_label.pack(side="right")
         self.progress_bar = ttk.Progressbar(prog, mode="determinate",
                                              style="Wave.Horizontal.TProgressbar")
         self.progress_bar.pack(fill="x")
 
-        # Filter bar — dos filas: clasificación de la IA y sugerencias de edición.
-        # Cada botón muestra cuántos segmentos tiene.
-        fb = tk.Frame(p, bg=BG, padx=22, pady=8)
+        # Filtros: clasificación de la IA y sugerencias de edición, con conteos.
+        fb = tk.Frame(p, bg=BG, padx=PADX, pady=14)
         fb.pack(fill="x")
         self._filter_btns = {}
         self._filter_labels = {}
         GROUPS = [
-            ("CLASIFICACIÓN", [
-                ("Todos",           "TODOS",      TEXT2,       PANEL2),
-                ("Relevantes",      "RELEVANT",   GREEN_TEXT,  "#052E16"),
-                ("Redundantes",     "REDUNDANT",  RED_TEXT,    "#450A0A"),
-                ("Contextuales",    "CONTEXTUAL", YELLOW_TEXT, "#422006"),
+            ("Clasificación", [
+                ("Todos",           "TODOS",      ON_ACCENT,   BLUE),
+                ("Relevantes",      "RELEVANT",   GREEN_TEXT,  GREEN_BG),
+                ("Redundantes",     "REDUNDANT",  RED_TEXT,    RED_BG),
+                ("Contextuales",    "CONTEXTUAL", YELLOW_TEXT, YELLOW_BG),
             ]),
-            ("SUGERENCIAS", [
-                ("▶ Desde el inicio", "FROM_START", "#93C5FD",  "#172554"),
-                ("★ Mayor impacto",   "IMPACT",     "#FBBF24",  "#3A2A06"),
-                ("✕ Prescindibles",   "SKIP",       RED_TEXT,   "#450A0A"),
-                ("✂ Cortes",          "CUT",        TEXT2,      PANEL2),
+            ("Sugerencias", [
+                ("▶ Desde el inicio", "FROM_START", SKY,       SKY_BG),
+                ("★ Mayor impacto",   "IMPACT",     GOLD,      GOLD_BG),
+                ("✕ Prescindibles",   "SKIP",       RED_TEXT,  RED_BG),
+                ("✂ Cortes",          "CUT",        TEXT,      PANEL2),
             ]),
         ]
         for g, (caption, items) in enumerate(GROUPS):
             row = tk.Frame(fb, bg=BG)
-            row.pack(fill="x", pady=(0 if g == 0 else 4, 0))
-            tk.Label(row, text=caption, font=F(7,"bold"), fg=TEXT3, bg=BG,
-                     width=14, anchor="w").pack(side="left")
+            row.pack(fill="x", pady=(0 if g == 0 else 8, 0))
+            tk.Label(row, text=caption, font=F(8, "bold"), fg=TEXT3, bg=BG,
+                     width=12, anchor="w").pack(side="left")
             for lbl, val, fg, abg in items:
-                btn = FlatButton(row, lbl, lambda v=val: self._apply_filter(v),
-                                 bg=BG, fg=TEXT3, hover_bg=PANEL2, hover_fg=TEXT,
-                                 font=F(8,"bold"), padx=10, pady=4)
-                btn.pack(side="left", padx=(0,6))
+                btn = Pill(row, lbl, lambda v=val: self._apply_filter(v), outer=BG,
+                           bg=PANEL, fg=TEXT2, hover_bg=PANEL2, hover_fg=TEXT,
+                           font=F(8, "bold"), padx=14, pady=6)
+                btn.pack(side="left", padx=(0, 8))
                 self._filter_btns[val] = (btn, fg, abg)
                 self._filter_labels[val] = lbl
             if g == 0:
                 self._build_search(row)
         self._paint_filters()
 
-        # El resumen va en su propia fila: antes compartía la barra de filtros
-        # y, al traer "Tema: …" en dos líneas, empujaba/cortaba los botones.
+        # Resumen (tema central, conteos)
         self.summary_var = tk.StringVar(value="")
-        sm = tk.Frame(p, bg=BG, padx=22)
+        sm = tk.Frame(p, bg=BG, padx=PADX)
         sm.pack(fill="x")
         self.summary_label = tk.Label(sm, textvariable=self.summary_var, font=F(8),
-                                      fg=TEXT3, bg=BG, anchor="w", justify="left")
-        self.summary_label.pack(fill="x", pady=(0,8))
+                                      fg=TEXT2, bg=BG, anchor="w", justify="left")
+        self.summary_label.pack(fill="x", pady=(0, 12))
         sm.bind("<Configure>", lambda e: self.summary_label.config(
-            wraplength=max(200, e.width - 44)))
+            wraplength=max(200, e.width - 2 * PADX)))
 
         # Sugerencias de edición (se muestra cuando hay resultados)
         self._build_suggestions_panel(p)
 
         # Forma de onda + reproductor (se muestra al cargar un audio)
-        theme = dict(BG=BG, PANEL=PANEL, PANEL2=PANEL2, BORDER=BORDER, TEXT=TEXT,
-                     TEXT2=TEXT2, TEXT3=TEXT3, BLUE=BLUE, BLUE_DIM=BLUE_DIM)
-        self.wave = WaveformPanel(p, theme, F, on_seek=self._on_wave_seek,
-                                  on_locate=self._locate_audio_dialog, padx=22)
+        self.wave = WaveformPanel(p, dict(THEME), F, on_seek=self._on_wave_seek,
+                                  on_locate=self._locate_audio_dialog, padx=PADX)
         self._wave_rec_id = None
         self._wave_from_click = False
 
-        # Table
-        tf = tk.Frame(p, bg=BG, padx=22)
-        tf.pack(fill="both", expand=True, pady=(0, 12))
-        self._table_frame = tf
+        # Tabla en una tarjeta redondeada
+        tcard = Card(p, fill=PANEL, outer=BG, radius=18, padx=12, pady=10, stretch=True)
+        tcard.pack(fill="both", expand=True, padx=PADX, pady=(0, 12))
+        self._table_frame = tcard
+        tf = tcard.body
         cols = ("time","text","classification","confidence","reasoning")
         self.tree = ttk.Treeview(tf, columns=cols, show="headings",
                                   style="Dark.Treeview", selectmode="extended")
         for col, hd, w, mw, stretch, anch in [
-            ("time",           "Tiempo",        108, 80,  False, "center"),
-            ("text",           "Texto",         480, 140, True,  "w"),
-            ("classification", "Clasificación", 150, 90,  False, "center"),
-            ("confidence",     "Confianza",     80,  55,  False, "center"),
-            ("reasoning",      "Razón",         260, 80,  False, "w"),
+            ("time",           "TIEMPO",        120, 90,  False, "center"),
+            ("text",           "TEXTO",         520, 160, True,  "w"),
+            ("classification", "CLASIFICACIÓN", 170, 100, False, "center"),
+            ("confidence",     "CONFIANZA",     100, 70,  False, "center"),
+            ("reasoning",      "RAZÓN",         300, 90,  False, "w"),
         ]:
             self.tree.heading(col, text=hd, anchor=anch)
             self.tree.column(col, width=w, minwidth=mw, stretch=stretch, anchor=anch)
 
-        self.tree.tag_configure("RELEVANT",  background="#052E16", foreground=GREEN_TEXT)
-        self.tree.tag_configure("REDUNDANT", background="#450A0A", foreground=RED_TEXT)
-        self.tree.tag_configure("CONTEXTUAL",background="#422006", foreground=YELLOW_TEXT)
-        self.tree.tag_configure("PENDING",   background=PANEL,     foreground=TEXT3)
-        # Segmentos marcados para cortar: etiqueta propia por clase (una tag
-        # genérica "CUT" competía con la del color y no siempre se aplicaba).
-        for k, bg in (("RELEVANT","#0A2016"),("REDUNDANT","#2A0E0E"),
-                      ("CONTEXTUAL","#2A1A08"),("PENDING",PANEL)):
+        self.tree.tag_configure("RELEVANT",  background=GREEN_BG,  foreground=GREEN_TEXT)
+        self.tree.tag_configure("REDUNDANT", background=RED_BG,    foreground=RED_TEXT)
+        self.tree.tag_configure("CONTEXTUAL",background=YELLOW_BG, foreground=YELLOW_TEXT)
+        self.tree.tag_configure("PENDING",   background=PANEL,     foreground=TEXT2)
+        # Segmentos marcados para cortar: etiqueta propia por clase.
+        for k, bg in (("RELEVANT", CUT_RELEVANT), ("REDUNDANT", CUT_REDUNDANT),
+                      ("CONTEXTUAL", CUT_CONTEXTUAL), ("PENDING", PANEL)):
             self.tree.tag_configure(f"{k}_CUT", background=bg, foreground=TEXT3)
         vsb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview,
                              style="Dark.Vertical.TScrollbar")
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview,
                              style="Dark.Horizontal.TScrollbar")
         self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
-        # grid: con pack, la barra horizontal quedaba en un hueco de ancho
-        # cero entre la tabla y la barra vertical (invisible / parpadeante).
         tf.rowconfigure(0, weight=1); tf.columnconfigure(0, weight=1)
         self.tree.grid(row=0, column=0, sticky="nsew")
-        vsb.grid(row=0, column=1, sticky="ns")
-        hsb.grid(row=1, column=0, sticky="ew")
+        vsb.grid(row=0, column=1, sticky="ns", padx=(6, 0))
+        hsb.grid(row=1, column=0, sticky="ew", pady=(6, 0))
         self.tree.bind("<Double-1>", self._on_tree_double_click)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
 
-        # Bottom toolbar
-        bot = tk.Frame(p, bg=BG, padx=22)
-        bot.pack(fill="x", pady=(0, 10))
-        self.print_btn = RoundedButton(
-            bot, "Ver Reporte HTML", self._print_report,
-            width=170, height=30, radius=6,
-            bg_color=PANEL2, bg_hover=BORDER, fg_color=TEXT2,
-            border_color=BORDER, font_size=8, font_weight="normal", parent_bg=BG)
+        # Barra inferior
+        bot = tk.Frame(p, bg=BG, padx=PADX)
+        bot.pack(fill="x", pady=(0, 16))
+        self.print_btn = secondary_button(bot, "Ver reporte HTML", self._print_report,
+                                          190, 38, outer=BG)
         self.print_btn.pack(side="left")
         self.print_btn.config_state("disabled")
 
     # ── Sugerencias de edición ────────────────────────────────────────────────
 
-    SUGG_CARDS = [
-        ("inicio",        "▶  PUNTO DE INICIO", BLUE),
-        ("impacto",       "★  MAYOR IMPACTO",   "#FBBF24"),
-        ("prescindibles", "✕  PRESCINDIBLES",   RED_TEXT),
-    ]
+    def _sugg_card_defs(self):
+        return [("inicio",        "▶  Punto de inicio", SKY),
+                ("impacto",       "★  Mayor impacto",   GOLD),
+                ("prescindibles", "✕  Prescindibles",   RED_TEXT)]
 
     def _build_suggestions_panel(self, p):
-        self.sugg_panel = tk.Frame(p, bg=BG, padx=22)
+        self.sugg_panel = tk.Frame(p, bg=BG, padx=26)
         head = tk.Frame(self.sugg_panel, bg=BG)
-        head.pack(fill="x", pady=(0, 6))
-        tk.Label(head, text="SUGERENCIAS DE EDICIÓN", font=F(7, "bold"),
-                 fg=TEXT3, bg=BG).pack(side="left")
-        self.sugg_source = tk.Label(head, text="", font=F(7, "bold"),
-                                    fg=TEXT2, bg=PANEL2, padx=6, pady=1)
-        self.sugg_source.pack(side="left", padx=(8, 0))
-        self.sugg_toggle = FlatButton(head, "Ocultar", self._toggle_suggestions,
-                                      bg=BG, fg=TEXT3, hover_bg=PANEL2, hover_fg=TEXT,
-                                      font=F(7, "bold"), padx=8, pady=1)
+        head.pack(fill="x", pady=(0, 8))
+        tk.Label(head, text="Sugerencias de edición", font=F(9, "bold"),
+                 fg=TEXT, bg=BG).pack(side="left")
+        self.sugg_source = Pill(head, " ", outer=BG, bg=PANEL2, fg=TEXT2,
+                                font=F(7, "bold"), padx=10, pady=3)
+        self.sugg_source.pack(side="left", padx=(10, 0))
+        self.sugg_toggle = Pill(head, "Ocultar", self._toggle_suggestions, outer=BG,
+                                bg=PANEL, fg=TEXT2, hover_bg=PANEL2, hover_fg=TEXT,
+                                font=F(7, "bold"), padx=12, pady=4)
         self.sugg_toggle.pack(side="right")
-        tk.Label(head, text="Clic en una sugerencia para verla en la tabla",
-                 font=F(7), fg=TEXT3, bg=BG).pack(side="right", padx=(0, 8))
+        tk.Label(head, text="Clic en una sugerencia para verla en la tabla y en la onda",
+                 font=F(7), fg=TEXT3, bg=BG).pack(side="right", padx=(0, 10))
 
         self.sugg_body = tk.Frame(self.sugg_panel, bg=BG)
-        self.sugg_body.pack(fill="x", pady=(0, 10))
+        self.sugg_body.pack(fill="x", pady=(0, 14))
         self._sugg_cards = {}
-        for i, (key, title, accent) in enumerate(self.SUGG_CARDS):
+        for i, (key, title, accent) in enumerate(self._sugg_card_defs()):
             self.sugg_body.columnconfigure(i, weight=1, uniform="sugg")
-            card = tk.Frame(self.sugg_body, bg=PANEL, highlightthickness=1,
-                            highlightbackground=BORDER, padx=12, pady=9)
-            card.grid(row=0, column=i, sticky="nsew",
-                      padx=(0 if i == 0 else 5, 0 if i == 2 else 5))
+            c = Card(self.sugg_body, fill=PANEL, outer=BG, radius=18, padx=16, pady=14)
+            c.grid(row=0, column=i, sticky="nsew",
+                   padx=(0 if i == 0 else 6, 0 if i == 2 else 6))
+            card = c.body
             top = tk.Frame(card, bg=PANEL)
-            top.pack(fill="x", pady=(0, 4))
-            tk.Label(top, text=title, font=F(7, "bold"), fg=accent, bg=PANEL).pack(side="left")
-            meta = tk.Label(top, text="", font=F(7, "bold"), fg=TEXT3, bg=PANEL)
+            top.pack(fill="x", pady=(0, 6))
+            tk.Label(top, text=title, font=F(8, "bold"), fg=accent, bg=PANEL).pack(side="left")
+            meta = tk.Label(top, text="", font=F(7, "bold"), fg=TEXT2, bg=PANEL)
             meta.pack(side="right")
-            txt = tk.Text(card, height=5, wrap="word", bg=PANEL, fg=TEXT2, font=F(8),
+            txt = tk.Text(card, height=5, wrap="word", bg=PANEL, fg=TEXT, font=F(8),
                           relief="flat", borderwidth=0, highlightthickness=0,
-                          padx=0, pady=0, cursor="arrow", spacing1=2, spacing3=2,
-                          selectbackground=PANEL, selectforeground=TEXT2,
+                          padx=0, pady=0, cursor="arrow", spacing1=3, spacing3=3,
+                          selectbackground=PANEL, selectforeground=TEXT,
                           inactiveselectbackground=PANEL, insertwidth=0)
             txt.pack(fill="both", expand=True)
             txt.tag_configure("time", foreground=accent, font=F(8, "bold"))
-            txt.tag_configure("big", foreground=accent, font=F(17, "bold"), spacing3=4)
+            txt.tag_configure("big", foreground=accent, font=F(18, "bold"), spacing3=4)
             txt.tag_configure("dim", foreground=TEXT3)
             txt.tag_configure("hover", background=PANEL2)
             # Evita que el texto se pueda editar o seleccionar (parpadeo de cursor).
@@ -1046,8 +967,8 @@ class AudioResumApp:
             self._mark_skip.update(rng(p["start"], p["end"]))
 
         ia = sugg.get("fuente") == "ia"
-        self.sugg_source.config(text="IA" if ia else "Estimación automática",
-                                fg=TEXT if ia else TEXT2, bg=BLUE_DIM if ia else PANEL2)
+        self.sugg_source.config(text="✦ IA" if ia else "Estimación automática",
+                                fg=ON_ACCENT if ia else TEXT2, bg=BLUE if ia else PANEL2)
 
         for key, (txt, meta, accent) in self._sugg_cards.items():
             txt.config(state="normal"); txt.delete("1.0", "end")
@@ -1189,36 +1110,33 @@ class AudioResumApp:
         c.delete("all")
         cx, cy = w//2, h//2
         bc = BLUE if hover or loaded else BORDER
-        c.configure(bg="#172036" if hover else PANEL2,
-                    highlightbackground=bc if (hover or loaded) else BORDER)
-        # Borde punteado redondeado (antes eran líneas sueltas cuyos guiones
-        # se encimaban en las esquinas).
-        _rounded_rect(c, 8, 8, w-8, h-8, 8, fill="", outline=bc,
-                      dash=(6, 4), width=1)
+        # Zona redondeada con borde punteado; se tiñe de violeta al pasar el mouse.
+        _rounded_rect(c, 1, 1, w-2, h-2, 16, fill=DROP_HOVER if hover else PANEL2,
+                      outline=bc, dash=(6, 4), width=2 if hover else 1)
         if loaded:
-            c.create_text(cx,cy-16, text="✓", font=F(18,"bold"),
+            c.create_text(cx,cy-22, text="✓", font=F(18,"bold"),
                            fill=GREEN_TEXT, anchor="center")
             # Recorte por ancho real en píxeles (no por número de letras).
             fnt = tkfont.Font(font=F(8)); short = fname
             while short and fnt.measure(short + "…") > w - 40:
                 short = short[:-1]
             if short != fname: short = short.rstrip() + "…"
-            c.create_text(cx,cy+8, text=short, font=F(8),
-                           fill=TEXT2, anchor="center")
-            c.create_text(cx,cy+22, text="Clic para cambiar",
-                           font=F(7), fill=TEXT3, anchor="center")
+            c.create_text(cx,cy+6, text=short, font=F(8, "bold"),
+                           fill=TEXT, anchor="center")
+            c.create_text(cx,cy+26, text="Clic para cambiar",
+                           font=F(7), fill=TEXT2, anchor="center")
         elif hover:
-            c.create_text(cx,cy-10, text="⬇", font=F(16),
+            c.create_text(cx,cy-12, text="⬇", font=F(18, "bold"),
                            fill=BLUE, anchor="center")
-            c.create_text(cx,cy+12, text="Suelta el archivo aquí",
-                           font=F(8), fill=BLUE, anchor="center")
+            c.create_text(cx,cy+16, text="Suelta el archivo aquí",
+                           font=F(8, "bold"), fill=BLUE, anchor="center")
         else:
-            c.create_text(cx,cy-16, text="↑", font=F(18),
-                           fill=TEXT3, anchor="center")
-            c.create_text(cx,cy+4, text="Arrastra o haz clic para seleccionar",
-                           font=F(8), fill=TEXT3, anchor="center")
-            c.create_text(cx,cy+20, text="MP3 · WAV · M4A · FLAC · OGG",
-                           font=F(7), fill=TEXT3, anchor="center")
+            c.create_text(cx,cy-22, text="↑", font=F(18, "bold"),
+                           fill=BLUE, anchor="center")
+            c.create_text(cx,cy+4, text="Arrastra o haz clic para elegir",
+                           font=F(8, "bold"), fill=TEXT, anchor="center")
+            c.create_text(cx,cy+26, text="MP3 · WAV · M4A · FLAC · OGG",
+                           font=F(7), fill=TEXT2, anchor="center")
 
     def _drop_hover_on(self, e):
         self._draw_drop_zone(**{**self._drop_state, "hover": True})
@@ -1306,7 +1224,7 @@ class AudioResumApp:
         self.plain_btn.config_state("disabled")
         self._clear_results()
         self.progress_bar["value"] = 0
-        self.header_status.config(text="Procesando...", fg=YELLOW_TEXT, bg=YELLOW_DIM)
+        self._set_header("processing")
         self.cancel_btn.config_text("Cancelar")
         # Ocupa el lugar de "Extraer texto plano" (desactivado mientras se
         # procesa) para que el panel de estadísticas no se salga de la ventana.
@@ -1376,24 +1294,24 @@ class AudioResumApp:
         self.progress_bar["value"] = 0
 
         if result is None:
-            self.header_status.config(text="Error", fg=RED_TEXT, bg=RED_DIM)
+            self._set_header("error")
             self._set_status("Error durante el procesamiento")
             messagebox.showerror("Error","No se pudo completar el procesamiento.")
             return
         if result.get("error"):
-            self.header_status.config(text="Error", fg=RED_TEXT, bg=RED_DIM)
+            self._set_header("error")
             self._set_status("Error en el análisis IA")
             messagebox.showerror("Error en el análisis IA", result["error"])
             return
         if result.get("cancelled"):
-            self.header_status.config(text="Cancelado", fg=YELLOW_TEXT, bg=YELLOW_DIM)
+            self._set_header("cancel")
             self._set_status("Procesamiento cancelado")
             return
 
         self.print_btn.config_state("normal")
         self.export_btn.config_state("normal")
         self.plain_btn.config_state("normal")
-        self.header_status.config(text="Completado", fg=GREEN_TEXT, bg=GREEN_DIM)
+        self._set_header("done")
         elapsed = result.get("elapsed",0)
         if result.get("cached"):
             self._set_status("Cargado desde historial")
@@ -1460,34 +1378,35 @@ class AudioResumApp:
     def _paint_filters(self):
         for val, (btn, fg, abg) in self._filter_btns.items():
             if val == self._filter_active:
-                on_bg, on_fg = (PANEL2, TEXT) if val == "TODOS" else (abg, fg)
-                btn.set_colors(on_bg, on_fg, on_bg, on_fg)
+                # Activo: píldora del color de su categoría, con borde del mismo tono.
+                btn.set_colors(abg, fg, abg, fg, border=fg if val != "TODOS" else abg)
             else:
-                btn.set_colors(BG, TEXT3, PANEL2, TEXT)
+                btn.set_colors(PANEL, TEXT2, PANEL2, TEXT)
 
     def _build_search(self, parent):
         self.search_var = tk.StringVar()
         self._search_after = None
-        box = tk.Frame(parent, bg=PANEL2, highlightthickness=1,
-                       highlightbackground=BORDER, highlightcolor=BLUE)
-        box.pack(side="right", fill="x", expand=True, padx=(12, 0))
-        tk.Label(box, text="⌕", font=F(11), fg=TEXT3, bg=PANEL2, padx=6).pack(side="left")
+        # Campo de búsqueda redondeado; el borde se pinta de violeta con el foco.
+        card = Card(parent, fill=PANEL, outer=BG, radius=20, padx=14, pady=4, border=BORDER)
+        card.pack(side="right", fill="x", expand=True, padx=(14, 0))
+        box = card.body
+        tk.Label(box, text="⌕", font=F(12, "bold"), fg=BLUE, bg=PANEL).pack(side="left")
         self.search_entry = tk.Entry(box, textvariable=self.search_var, font=F(9),
-                                     bg=PANEL2, fg=TEXT, insertbackground=TEXT,
+                                     bg=PANEL, fg=TEXT, insertbackground=TEXT,
                                      relief="flat", highlightthickness=0, bd=0, width=12)
-        self.search_entry.pack(side="left", fill="x", expand=True, ipady=4)
-        self._search_hint = tk.Label(box, text="", font=F(7, "bold"), fg=TEXT3, bg=PANEL2)
+        self.search_entry.pack(side="left", fill="x", expand=True, ipady=3, padx=(8, 0))
+        self._search_hint = tk.Label(box, text="", font=F(7, "bold"), fg=TEXT2, bg=PANEL)
         self._search_hint.pack(side="left", padx=(4, 0))
-        self._search_clear = FlatButton(box, "✕", self._clear_search, bg=PANEL2, fg=TEXT3,
-                                        hover_bg=BORDER, hover_fg=TEXT, font=F(8), padx=6, pady=1)
+        self._search_clear = Pill(box, "✕", self._clear_search, outer=PANEL, bg=PANEL2,
+                                  fg=TEXT2, hover_bg=BORDER, hover_fg=TEXT, font=F(7, "bold"),
+                                  padx=7, pady=1)
         # Texto de ayuda dentro del campo cuando está vacío
         self._placeholder = tk.Label(self.search_entry, text="Buscar en el texto…",
-                                     font=F(9), fg=TEXT3, bg=PANEL2, cursor="xterm")
+                                     font=F(9), fg=TEXT3, bg=PANEL, cursor="xterm")
         self._placeholder.place(x=1, rely=0.5, anchor="w")
         self._placeholder.bind("<Button-1>", lambda e: self.search_entry.focus_set())
-        box.bind("<FocusIn>", lambda e: box.config(highlightbackground=BLUE))
-        self.search_entry.bind("<FocusIn>", lambda e: box.config(highlightbackground=BLUE))
-        self.search_entry.bind("<FocusOut>", lambda e: box.config(highlightbackground=BORDER))
+        self.search_entry.bind("<FocusIn>", lambda e: card.set_border(BLUE))
+        self.search_entry.bind("<FocusOut>", lambda e: card.set_border(BORDER))
         self.search_entry.bind("<Escape>", lambda e: self._clear_search())
         self.search_entry.bind("<Return>", lambda e: self._search_next())
         self.search_var.trace_add("write", lambda *a: self._on_search_change())
@@ -1501,7 +1420,7 @@ class AudioResumApp:
         if has:
             self._placeholder.place_forget()
             if not self._search_clear.winfo_ismapped():
-                self._search_clear.pack(side="left", padx=(2, 2))
+                self._search_clear.pack(side="left", padx=(6, 0))
         else:
             self._placeholder.place(x=1, rely=0.5, anchor="w")
             self._search_clear.pack_forget()
@@ -1607,9 +1526,9 @@ class AudioResumApp:
         tk.Label(hf, text=vals[0], font=F(11,"bold"),
                  fg=BLUE, bg=PANEL).pack(side="left")
         cls = vals[2]
-        clr, cbg = ((GREEN_TEXT, "#052E16") if "RELEVANT" in cls else
-                    (RED_TEXT, "#450A0A") if "REDUNDANT" in cls else
-                    (YELLOW_TEXT, "#422006") if "CONTEXTUAL" in cls else (TEXT3, PANEL2))
+        clr, cbg = ((GREEN_TEXT, GREEN_BG) if "RELEVANT" in cls else
+                    (RED_TEXT, RED_BG) if "REDUNDANT" in cls else
+                    (YELLOW_TEXT, YELLOW_BG) if "CONTEXTUAL" in cls else (TEXT2, PANEL2))
         tk.Label(hf, text=f"{cls}  ·  {vals[3]}", font=F(8,"bold"),
                  fg=clr, bg=cbg, padx=8, pady=2).pack(side="left", padx=(12,0))
         tk.Frame(win, bg=BORDER, height=1).pack(fill="x", padx=20)
@@ -1786,11 +1705,11 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
         self._show_wave(self._find_audio(rec), title=rec["original_filename"])
         self._populate_results(result)
         self.file_label.config(text=f"{rec['original_filename']} (historial)", fg=TEXT2)
-        self._set_status(f"Cargado del historial: {rec['process_timestamp']}")
+        self._set_status(f"Cargado del historial: {_local_ts(rec['process_timestamp'])}")
         self.print_btn.config_state("normal")
         self.export_btn.config_state("normal")
         self.plain_btn.config_state("normal")
-        self.header_status.config(text="Historial", fg=TEXT2, bg=PANEL2)
+        self._set_header("history")
 
     def _show_history(self):
         win = tk.Toplevel(self.root)
@@ -1837,7 +1756,7 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
             sel = tree.selection()
             if sel and messagebox.askyesno("Confirmar","¿Eliminar esta grabación?", parent=win):
                 db.delete_recording(sel[0]); tree.delete(sel[0])
-        RoundedButton(bf,"Cargar",load_sel,110,32,6,BLUE,BLUE_DIM,TEXT,font_size=9,font_weight="bold",parent_bg=PANEL).pack(side="left",padx=(0,8))
+        RoundedButton(bf,"Cargar",load_sel,110,36,6,BLUE,BLUE_DIM,ON_ACCENT,font_size=9,font_weight="bold",parent_bg=PANEL).pack(side="left",padx=(0,8))
         RoundedButton(bf,"Eliminar",del_sel,110,32,6,PANEL2,BORDER,RED_TEXT,border_color=BORDER,font_size=9,font_weight="normal",parent_bg=PANEL).pack(side="left")
         RoundedButton(bf,"Cerrar",win.destroy,100,32,6,PANEL2,BORDER,TEXT2,border_color=BORDER,font_size=9,font_weight="normal",parent_bg=PANEL).pack(side="right")
         tree.bind("<Double-1>", lambda e: load_sel())
@@ -1864,9 +1783,9 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
         tk.Frame(win, bg=BORDER, height=1).pack(fill="x", padx=20)
 
         foot = tk.Frame(win, bg=PANEL, padx=20, pady=12); foot.pack(side="bottom", fill="x")
-        FlatButton(foot, "AWS Bedrock…", lambda: (win.destroy(), self._show_aws_config_dialog()),
-                   bg=PANEL, fg=TEXT3, hover_bg=PANEL2, hover_fg=TEXT2, font=F(8),
-                   padx=6, pady=4).pack(side="left")
+        Pill(foot, "AWS Bedrock…", lambda: (win.destroy(), self._show_aws_config_dialog()),
+             outer=PANEL, bg=PANEL, fg=BLUE, hover_bg=PANEL2, font=F(8, "bold"),
+             padx=10, pady=5).pack(side="left")
         RoundedButton(foot, "Cerrar", win.destroy, 100, 32, 6, PANEL2, BORDER, TEXT2,
                       border_color=BORDER, font_size=9, font_weight="normal",
                       parent_bg=PANEL).pack(side="right")
@@ -1876,20 +1795,19 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
             self._provider_card(body, prov, info)
 
     def _provider_card(self, parent, prov, info):
-        card = tk.Frame(parent, bg=PANEL2, padx=14, pady=10, highlightthickness=1,
-                        highlightbackground=BORDER)
-        card.pack(fill="x", pady=(0, 10))
+        cw = Card(parent, fill=PANEL2, outer=PANEL, radius=18, padx=16, pady=14)
+        cw.pack(fill="x", pady=(0, 12))
+        card = cw.body
         top = tk.Frame(card, bg=PANEL2); top.pack(fill="x")
         tk.Label(top, text=info["name"], font=F(10, "bold"), fg=TEXT, bg=PANEL2).pack(side="left")
         status = tk.Label(top, text="", font=F(8, "bold"), bg=PANEL2); status.pack(side="right")
 
         row = tk.Frame(card, bg=PANEL2); row.pack(fill="x", pady=(8, 4))
         var = tk.StringVar()
-        entry = tk.Entry(row, textvariable=var, show="•", font=F(9), bg=PANEL, fg=TEXT,
-                         insertbackground=TEXT, relief="flat", highlightthickness=1,
-                         highlightbackground=BORDER, highlightcolor=BLUE)
-        entry.pack(side="left", fill="x", expand=True, ipady=4)
-        msg = tk.Label(card, text=info["hint"], font=F(7), fg=TEXT3, bg=PANEL2,
+        ef, entry = rounded_entry(row, PANEL2, PANEL, BORDER, BLUE, TEXT, var=var, show="•",
+                                  font=F(9), ipady=5)
+        ef.pack(side="left", fill="x", expand=True)
+        msg = tk.Label(card, text=info["hint"], font=F(7), fg=TEXT2, bg=PANEL2,
                        anchor="w", justify="left", wraplength=500)
         msg.pack(fill="x")
 
@@ -1943,10 +1861,10 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
             paint()
             self._refresh_models(fetch_remote=False)
 
-        save_btn = RoundedButton(row, "Guardar", save, 90, 30, 6, BLUE, BLUE_DIM, TEXT,
+        save_btn = RoundedButton(row, "Guardar", save, 96, 36, 6, BLUE, BLUE_DIM, ON_ACCENT,
                                  font_size=9, font_weight="bold", parent_bg=PANEL2)
         save_btn.pack(side="left", padx=(8, 0))
-        remove_btn = RoundedButton(row, "Quitar", remove, 80, 30, 6, PANEL, BORDER, RED_TEXT,
+        remove_btn = RoundedButton(row, "Quitar", remove, 84, 36, 6, PANEL, BORDER, RED_TEXT,
                                    border_color=BORDER, font_size=9, font_weight="normal",
                                    parent_bg=PANEL2)
         entry.bind("<Return>", lambda e: save())
@@ -1968,11 +1886,10 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
         cfg = self._load_aws_config()
         fm = tk.Frame(win, bg=PANEL, padx=20, pady=14); fm.pack(fill="x")
         def field(lbl, var, show=""):
-            tk.Label(fm, text=lbl, font=F(8), fg=TEXT3, bg=PANEL, anchor="w").pack(fill="x", pady=(4,2))
-            e = tk.Entry(fm, textvariable=var, show=show, font=F(9),
-                         bg=PANEL2, fg=TEXT, insertbackground=TEXT, relief="flat",
-                         highlightthickness=1, highlightbackground=BORDER, highlightcolor=BLUE)
-            e.pack(fill="x", ipady=4)
+            tk.Label(fm, text=lbl, font=F(8), fg=TEXT2, bg=PANEL, anchor="w").pack(fill="x", pady=(6,3))
+            ef, e = rounded_entry(fm, PANEL, PANEL2, PANEL2, BLUE, TEXT, var=var, show=show,
+                                  font=F(9), ipady=5)
+            ef.pack(fill="x")
         ak = tk.StringVar(value=cfg.get("access_key",""))
         sk = tk.StringVar(value=cfg.get("secret_key",""))
         rg = tk.StringVar(value=cfg.get("region","us-east-1"))
@@ -1988,17 +1905,66 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
             self._save_aws_config(ak.get(),sk.get(),rg.get(),ap.get())
             st.config(text="Guardado correctamente", fg=GREEN_TEXT)
             self._refresh_models()
-        RoundedButton(bf,"Guardar",save,120,32,6,BLUE,BLUE_DIM,TEXT,font_size=9,font_weight="bold",parent_bg=PANEL).pack(side="left",padx=(0,6))
+        RoundedButton(bf,"Guardar",save,120,36,6,BLUE,BLUE_DIM,ON_ACCENT,font_size=9,font_weight="bold",parent_bg=PANEL).pack(side="left",padx=(0,6))
         RoundedButton(bf,"Cerrar",win.destroy,100,32,6,PANEL2,BORDER,TEXT2,border_color=BORDER,font_size=9,font_weight="normal",parent_bg=PANEL).pack(side="right")
 
     # ── window ────────────────────────────────────────────────────────────────
 
     def _center_window(self):
-        # winfo_width() vale 1 antes de mostrar la ventana: la ventana
-        # aparecía en una posición y luego "saltaba". Se usa el tamaño pedido.
+        # Ventana un 50 % más grande que antes (1400×1000 → 2100×1500), limitada
+        # al tamaño de la pantalla. Se usa el tamaño pedido porque winfo_width()
+        # vale 1 antes de mostrar la ventana.
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        w, h = min(1400, sw - 40), min(1000, sh - 80)
-        self.root.geometry(f"{w}x{h}+{max(0,(sw-w)//2)}+{max(0,(sh-h)//2 - 20)}")
+        w, h = min(2100, sw - 40), min(1500, sh - 70)
+        self.root.geometry(f"{w}x{h}+{max(0,(sw-w)//2)}+{max(0,(sh-h)//2 - 15)}")
+
+    # ── tema claro / oscuro ───────────────────────────────────────────────────
+
+    def _toggle_theme(self):
+        """Cambia de tema reconstruyendo la interfaz y restaurando lo cargado."""
+        if self.processing:
+            messagebox.showinfo("Cambiar tema", "Espera a que termine el procesamiento.")
+            return
+        new = "light" if THEME.get("NAME") == "dark" else "dark"
+        ui.save_settings(theme=new)
+        state = dict(
+            audio=self.audio_path, result=self._last_result,
+            wave_path=self.wave.path, wave_title=self.wave.title_lbl.cget("text"),
+            rec_id=self._wave_rec_id,
+            whisper=self.whisper_var.get(), llm=self.llm_var.get(),
+            target=self.target_var.get(), deep=self.deep_var.get(),
+            filt=self._filter_active, search=self.search_var.get(),
+            collapsed=self._sugg_collapsed, status=self.status_label.cget("text"),
+            file_text=self.file_label.cget("text"),
+        )
+        try: self.wave.stop()
+        except Exception: pass
+        for w in self.root.winfo_children():
+            w.destroy()
+        apply_theme(new)
+        self._configure_ttk()
+        self._build_ui()
+        # Restaurar
+        self.whisper_var.set(state["whisper"]); self.llm_var.set(state["llm"])
+        self.target_var.set(state["target"]); self.deep_var.set(state["deep"])
+        self._update_model_type_label()
+        self._filter_active = state["filt"]
+        if state["audio"] and os.path.exists(state["audio"]):
+            self._set_audio(state["audio"])
+        elif state["wave_path"]:
+            self._wave_rec_id = state["rec_id"]
+            self._show_wave(state["wave_path"], title=state["wave_title"])
+        if state["result"]:
+            self._populate_results(state["result"])
+            for b in (self.print_btn, self.export_btn, self.plain_btn):
+                b.config_state("normal")
+        self.file_label.config(text=state["file_text"],
+                               fg=TEXT2 if state["audio"] or state["result"] else TEXT3)
+        if state["collapsed"]:
+            self._sugg_collapsed = False
+            self._toggle_suggestions()
+        self.search_var.set(state["search"])
+        self._set_status(state["status"])
 
     def run(self):
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
