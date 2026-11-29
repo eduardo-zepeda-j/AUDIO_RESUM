@@ -36,6 +36,11 @@ def init_db():
 
         CREATE INDEX IF NOT EXISTS idx_segments_recording ON segments(recording_id);
 
+        CREATE TABLE IF NOT EXISTS edits (
+            recording_id TEXT PRIMARY KEY REFERENCES recordings(recording_id) ON DELETE CASCADE,
+            data TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS suggestions (
             recording_id TEXT PRIMARY KEY REFERENCES recordings(recording_id) ON DELETE CASCADE,
             data TEXT NOT NULL
@@ -209,6 +214,7 @@ def delete_recording(recording_id: str):
     conn = get_connection()
     conn.execute("DELETE FROM segments WHERE recording_id = ?", (recording_id,))
     conn.execute("DELETE FROM suggestions WHERE recording_id = ?", (recording_id,))
+    conn.execute("DELETE FROM edits WHERE recording_id = ?", (recording_id,))
     conn.execute("DELETE FROM recordings WHERE recording_id = ?", (recording_id,))
     conn.commit()
     conn.close()
@@ -256,3 +262,27 @@ def set_audio_path(recording_id: str, audio_path: str):
                  (os.path.abspath(audio_path), recording_id))
     conn.commit()
     conn.close()
+
+
+def save_edit(recording_id: str, data: Optional[Dict]):
+    """Guarda los cortes de la edición (tramos a quitar, duración objetivo)."""
+    import json
+    conn = get_connection()
+    if data:
+        conn.execute("INSERT OR REPLACE INTO edits (recording_id, data) VALUES (?, ?)",
+                     (recording_id, json.dumps(data)))
+    else:
+        conn.execute("DELETE FROM edits WHERE recording_id = ?", (recording_id,))
+    conn.commit()
+    conn.close()
+
+
+def get_edit(recording_id: str) -> Optional[Dict]:
+    import json
+    conn = get_connection()
+    row = conn.execute("SELECT data FROM edits WHERE recording_id = ?", (recording_id,)).fetchone()
+    conn.close()
+    try:
+        return json.loads(row["data"]) if row else None
+    except (ValueError, TypeError):
+        return None

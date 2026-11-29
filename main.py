@@ -272,6 +272,17 @@ def main_pipeline(
         else:
             result["cut"] = compute_cut_recommendations(classified, target_minutes, duration)
         result["target_minutes"] = target_minutes
+        # Guardar los tramos cortados para poder exportar el audio desde el Historial
+        try:
+            from audio_export import cut_ranges
+            cut_ids = {id(x) for x in result["cut"]["segments_to_cut"]}
+            db.save_edit(recording_id, {
+                "target_minutes": target_minutes,
+                "remove": cut_ranges(classified, lambda s: id(s) in cut_ids, duration),
+                "result_duration": result["cut"]["result_duration"],
+            })
+        except Exception as e:
+            print(f"[DB] No se pudieron guardar los cortes: {e}")
     else:
         result["cut"] = None
         result["target_minutes"] = None

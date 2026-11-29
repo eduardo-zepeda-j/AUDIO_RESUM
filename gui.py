@@ -9,6 +9,7 @@ import math
 import random
 import webbrowser
 import tempfile
+import subprocess
 import unicodedata
 from urllib.parse import unquote
 from typing import Optional
@@ -710,10 +711,21 @@ class AudioResumApp:
         self.export_btn.grid(row=0, column=1, sticky="ew", padx=(5, 0))
         self.export_btn.config_state("disabled")
 
-        self.plain_btn = secondary_button(bf, "Extraer texto plano", self._export_plain_text,
-                                          300, 38, outer=BG)
-        self.plain_btn.pack(fill="x", pady=(10, 0))
+        # Fila: texto plano | audio recortado (oculta mientras se procesa)
+        self.export_row = tk.Frame(bf, bg=BG)
+        self.export_row.pack(fill="x", pady=(10, 0))
+        self.export_row.columnconfigure(0, weight=1, uniform="ex")
+        self.export_row.columnconfigure(1, weight=1, uniform="ex")
+        self.plain_btn = secondary_button(self.export_row, "Texto plano", self._export_plain_text,
+                                          140, 38, outer=BG)
+        self.plain_btn.grid(row=0, column=0, sticky="ew", padx=(0, 5))
         self.plain_btn.config_state("disabled")
+        self.cut_audio_btn = RoundedButton(
+            self.export_row, "✂  Audio recortado", self._export_cut_audio, 140, 38,
+            bg_color=PINK, bg_hover=BLUE, fg_color=ON_ACCENT, font_size=9,
+            font_weight="bold", parent_bg=BG)
+        self.cut_audio_btn.grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        self.cut_audio_btn.config_state("disabled")
 
         self.cancel_btn = RoundedButton(
             bf, "Cancelar", self._cancel_processing, width=300, height=38,
@@ -1222,13 +1234,14 @@ class AudioResumApp:
         self.print_btn.config_state("disabled")
         self.export_btn.config_state("disabled")
         self.plain_btn.config_state("disabled")
+        self.cut_audio_btn.config_state("disabled")
         self._clear_results()
         self.progress_bar["value"] = 0
         self._set_header("processing")
         self.cancel_btn.config_text("Cancelar")
         # Ocupa el lugar de "Extraer texto plano" (desactivado mientras se
         # procesa) para que el panel de estadísticas no se salga de la ventana.
-        self.plain_btn.pack_forget()
+        self.export_row.pack_forget()
         self.cancel_btn.pack(fill="x", pady=(8,0))
         self.cancel_btn.config_state("normal")
         self._waveform.start_animation()
@@ -1285,7 +1298,7 @@ class AudioResumApp:
             try: self.root.after_cancel(self._elapsed_id)
             except: pass
         self.cancel_btn.pack_forget()
-        self.plain_btn.pack(fill="x", pady=(8,0))
+        self.export_row.pack(fill="x", pady=(10, 0))
         has_audio = "normal" if self.audio_path else "disabled"
         self.process_btn.config_state(has_audio)
         self.transcribe_btn.config_state(has_audio)
@@ -1311,6 +1324,7 @@ class AudioResumApp:
         self.print_btn.config_state("normal")
         self.export_btn.config_state("normal")
         self.plain_btn.config_state("normal")
+        self._update_cut_audio_btn(result)
         self._set_header("done")
         elapsed = result.get("elapsed",0)
         if result.get("cached"):
@@ -1640,6 +1654,84 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
         with open(path,"w",encoding="utf-8") as f: f.write("\n".join(lines))
         self._set_status(f"Exportado: {os.path.basename(path)}")
 
+    # ── audio recortado ───────────────────────────────────────────────────────
+
+    def _update_cut_audio_btn(self, result):
+        has_cut = bool(result and result.get("cut") and result["cut"].get("segments_to_cut"))
+        self.cut_audio_btn.config_state("normal" if has_cut else "disabled")
+
+    def _export_cut_audio(self):
+        import audio_export as ax
+        result = self._last_result
+        cut = (result or {}).get("cut")
+        if not cut or not cut.get("segments_to_cut"):
+            messagebox.showinfo("Audio recortado",
+                "Esta grabación no tiene cortes.\n\nEscribe una «Duración objetivo» en minutos "
+                "y pulsa «Analizar con IA»: la app decide qué tramos quitar y aquí podrás "
+                "exportar el audio con ese largo.")
+            return
+        src = self.audio_path or self.wave.path
+        if not src or not os.path.exists(src):
+            messagebox.showinfo("Audio recortado",
+                "No se encontró el archivo de audio original. Ubícalo con «Ubicar audio…» "
+                "en el panel de la forma de onda y vuelve a intentarlo.")
+            return
+        ext = os.path.splitext(src)[1].lower()
+        base = os.path.splitext(os.path.basename(src))[0]
+        tgt = result.get("target_minutes")
+        suffix = f" (recortado a {tgt:g} min)" if tgt else " (recortado)"
+        dst = filedialog.asksaveasfilename(
+            title="Guardar audio recortado", defaultextension=ext,
+            initialdir=os.path.dirname(src), initialfile=f"{base}{suffix}{ext}",
+            filetypes=[(f"Audio {ext[1:].upper()}", f"*{ext}")])
+        if not dst:
+            return
+        segs = self._all_segments
+        cut_ids = {id(s) for s in cut["segments_to_cut"]}
+        try:
+            src_dur = ax.probe(src)["duration"] or segs[-1]["end_time"]
+        except Exception as e:
+            messagebox.showerror("Audio recortado", str(e)); return
+        remove = ax.cut_ranges(segs, lambda s: id(s) in cut_ids, src_dur)
+        keep = ax.keep_ranges(remove, src_dur)
+
+        self.cut_audio_btn.config_state("disabled")
+        self.progress_bar["value"] = 0
+        self._set_status(f"Exportando audio recortado ({ext[1:].upper()})…")
+        box = {}
+
+        def work():
+            try:
+                box["res"] = ax.export(src, dst, keep,
+                                       progress=lambda f: box.__setitem__("p", f))
+            except Exception as e:
+                box["err"] = str(e)
+        th = threading.Thread(target=work, daemon=True); th.start()
+
+        def poll():
+            if "p" in box:
+                self.progress_bar["value"] = box["p"] * 100
+            if th.is_alive():
+                self.root.after(120, poll); return
+            self.progress_bar["value"] = 0
+            self.cut_audio_btn.config_state("normal")
+            if "err" in box:
+                self._set_status("No se pudo exportar el audio")
+                messagebox.showerror("Audio recortado", box["err"]); return
+            out, dur = box["res"]
+            msg = f"Audio recortado guardado: {os.path.basename(out)}  ·  {_fmt_time(dur)}"
+            if tgt:
+                msg += f" (objetivo {_fmt_time(tgt * 60)})"
+            self._set_status(msg)
+            if messagebox.askyesno("Audio recortado",
+                    f"Listo. Se quitaron {len(remove)} tramos ({_fmt_time(src_dur - dur)}).\n\n"
+                    f"Archivo: {os.path.basename(out)}\nDuración: {_fmt_time(dur)}"
+                    + (f" (objetivo {_fmt_time(tgt * 60)})" if tgt else "")
+                    + f"\nFormato: {ext[1:].upper()}, igual que el original.\n\n"
+                    "¿Mostrarlo en el Finder?"):
+                subprocess.run(["open", "-R", out])
+        self.root.after(120, poll)
+
     @staticmethod
     def _plain_text(segments) -> str:
         """Solo el texto, sin tiempos. Se abre un párrafo nuevo cuando una
@@ -1694,6 +1786,16 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
             "elapsed":0,"cut":None,"target_minutes":None,"cached":True,
             "suggestions": db.get_suggestions(recording_id),
         }
+        # Cortes guardados de esa edición (antes se perdían al abrir el Historial)
+        edit = db.get_edit(recording_id)
+        if edit and edit.get("remove"):
+            rem = edit["remove"]
+            to_cut = [sg for sg in segs
+                      if any(a - 0.01 <= sg["start_time"] < b - 0.01 for a, b in rem)]
+            removed = sum(b - a for a, b in rem)
+            result["cut"] = {"segments_to_cut": to_cut, "can_cut": round(removed, 1),
+                             "result_duration": edit.get("result_duration") or round(dur - removed, 1)}
+            result["target_minutes"] = edit.get("target_minutes")
         self.audio_path = None
         # Antes la zona de carga seguía mostrando el audio anterior con ✓
         # y "Analizar" quedaba activo sin archivo.
@@ -1709,6 +1811,7 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
         self.print_btn.config_state("normal")
         self.export_btn.config_state("normal")
         self.plain_btn.config_state("normal")
+        self._update_cut_audio_btn(result)
         self._set_header("history")
 
     def _show_history(self):
@@ -1958,6 +2061,7 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
             self._populate_results(state["result"])
             for b in (self.print_btn, self.export_btn, self.plain_btn):
                 b.config_state("normal")
+            self._update_cut_audio_btn(state["result"])
         self.file_label.config(text=state["file_text"],
                                fg=TEXT2 if state["audio"] or state["result"] else TEXT3)
         if state["collapsed"]:
