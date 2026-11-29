@@ -883,6 +883,12 @@ class AudioResumApp:
                                           190, 38, outer=BG)
         self.print_btn.pack(side="left")
         self.print_btn.config_state("disabled")
+        self.logic_btn = RoundedButton(
+            bot, "🎛  Abrir edición en Logic Pro", self._export_logic, 270, 38,
+            bg_color=BLUE, bg_hover=BLUE_DIM, fg_color=ON_ACCENT, font_size=9,
+            font_weight="bold", parent_bg=BG)
+        self.logic_btn.pack(side="left", padx=(10, 0))
+        self.logic_btn.config_state("disabled")
 
     # ── Sugerencias de edición ────────────────────────────────────────────────
 
@@ -1235,6 +1241,7 @@ class AudioResumApp:
         self.export_btn.config_state("disabled")
         self.plain_btn.config_state("disabled")
         self.cut_audio_btn.config_state("disabled")
+        self.logic_btn.config_state("disabled")
         self._clear_results()
         self.progress_bar["value"] = 0
         self._set_header("processing")
@@ -1659,6 +1666,7 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
     def _update_cut_audio_btn(self, result):
         has_cut = bool(result and result.get("cut") and result["cut"].get("segments_to_cut"))
         self.cut_audio_btn.config_state("normal" if has_cut else "disabled")
+        self.logic_btn.config_state("normal" if result and result.get("segments") else "disabled")
 
     def _export_cut_audio(self):
         import audio_export as ax
@@ -1731,6 +1739,60 @@ Procesado en: <strong>{_fmt_time(result.get("elapsed",0))}</strong></div>
                     "¿Mostrarlo en el Finder?"):
                 subprocess.run(["open", "-R", out])
         self.root.after(120, poll)
+
+    # ── edición para Logic Pro (FCPXML) ───────────────────────────────────────
+
+    def _export_logic(self):
+        """Guarda la edición como Final Cut Pro XML: regiones ajustables que
+        apuntan al audio original, con marcadores de las sugerencias."""
+        import audio_export as ax, fcpxml_export as fx
+        result = self._last_result
+        if not result or not result.get("segments"):
+            return
+        src = self.audio_path or self.wave.path
+        if not src or not os.path.exists(src):
+            messagebox.showinfo("Logic Pro",
+                "No se encontró el archivo de audio original. Ubícalo con «Ubicar audio…» "
+                "en el panel de la forma de onda y vuelve a intentarlo.")
+            return
+        try:
+            info = ax.probe(src)
+        except Exception as e:
+            messagebox.showerror("Logic Pro", str(e)); return
+        cut = result.get("cut") or {}
+        cut_ids = {id(s) for s in cut.get("segments_to_cut", [])}
+        remove = ax.cut_ranges(self._all_segments, lambda s: id(s) in cut_ids, info["duration"])
+        keep = ax.keep_ranges(remove, info["duration"])
+        base = os.path.splitext(os.path.basename(src))[0]
+        tgt = result.get("target_minutes")
+        title = f"{base} (recortado a {tgt:g} min)" if (tgt and remove) else f"{base} (edición)"
+        dst = filedialog.asksaveasfilename(
+            title="Guardar edición para Logic Pro", defaultextension=".fcpxml",
+            initialdir=os.path.dirname(src), initialfile=f"{title}.fcpxml",
+            filetypes=[("Final Cut Pro XML", "*.fcpxml")])
+        if not dst:
+            return
+        try:
+            out = fx.write(dst, src, keep, info, title,
+                           fx.suggestion_markers(result.get("suggestions") or self._suggestions))
+        except Exception as e:
+            messagebox.showerror("Logic Pro", f"No se pudo guardar el XML: {e}"); return
+        total = sum(b - a for a, b in keep)
+        self._set_status(f"Edición para Logic guardada: {os.path.basename(out)}  ·  "
+                         f"{len(keep)} regiones  ·  {_fmt_time(total)}")
+        if messagebox.askyesno("Logic Pro",
+                f"Se guardó «{os.path.basename(out)}»: {len(keep)} regiones, {_fmt_time(total)} en total"
+                + (f" ({len(remove)} cortes)" if remove else " (sin cortes)") + ".\n\n"
+                "Cada región apunta al audio original, así que en Logic puedes estirar sus "
+                "bordes para recuperar audio cortado o recortar más.\n\n¿Abrirlo ahora en Logic Pro?"):
+            for args in (["open", "-b", "com.apple.mobilelogic", out],
+                         ["open", "-b", "com.apple.logic10", out],
+                         ["open", "-a", "Logic Pro", out]):
+                if subprocess.run(args, capture_output=True).returncode == 0:
+                    break
+            else:
+                messagebox.showinfo("Logic Pro", "No se encontró Logic Pro. Abre el archivo desde "
+                                    "Logic con Archivo › Importar › Final Cut Pro XML.")
 
     @staticmethod
     def _plain_text(segments) -> str:
